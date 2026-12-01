@@ -555,3 +555,7 @@ section .secao { margin-top: 6px; }
 .nf-itens select { max-width: 320px; }
 @media (max-width: 600px) { .nf-campo.nf-largo { grid-column: auto; } }
 .e-plano .nf-desc { width: 240px; } .e-plano .nf-ncm { width: 96px; }
+.nf-eventos { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 10px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
+.nf-ev { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; border-top: 1px solid var(--linha); padding-top: 8px; }
+.nf-ev:first-of-type { border-top: 0; padding-top: 0; }
+.nf-ev-bt { display: flex; gap: 6px; } .nf-ev-bt button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--linha); background: #fff; font-weight: 600; }

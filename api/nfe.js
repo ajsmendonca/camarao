@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import { montaNFe, montaEvento, montaInutilizacao, NS, UF_COD, dataHoraBR } from './_nfe/xml.js'
 import { lerPfx, assinar, cifrar, decifrar } from './_nfe/certificado.js'
 import { chamar, campo, bloco } from './_nfe/sefaz.js'
-import { danfePdf } from './_nfe/danfe.js'
+import { danfePdf, eventoPdf } from './_nfe/danfe.js'
 
 export const config = { maxDuration: 60 }
 
@@ -205,6 +205,20 @@ const ACOES = {
   async xml(b, u) {
     const nota = ok(await u.db.from('notas_fiscais').select('chave, xml, status').eq('id', b.nota_id).single())
     return { nome: `${nota.chave}-nfe.xml`, xml: (nota.xml.startsWith('<?xml') ? '' : '<?xml version="1.0" encoding="UTF-8"?>') + nota.xml }
+  },
+
+  // comprovante de evento (carta de correção ou cancelamento): PDF ou XML
+  async evento(b, u) {
+    const ev = ok(await u.db.from('nfe_eventos').select('*').eq('id', b.evento_id).single())
+    if (!ev.nota_id) throw erro('Evento sem nota')
+    if (b.formato === 'xml') {
+      if (!ev.xml) throw erro('Este evento não foi registrado na SEFAZ (sem XML)')
+      return { nome: `${ev.tipo === 'cce' ? 'CCe' : 'Cancelamento'}-${ev.seq}-${ev.id.slice(0, 8)}.xml`, xml: '<?xml version="1.0" encoding="UTF-8"?>' + ev.xml }
+    }
+    const nota = ok(await u.db.from('notas_fiscais').select('*').eq('id', ev.nota_id).single())
+    const cfg = await lerConfig(u.db)
+    const pdf = await eventoPdf(ev, nota, cfg)
+    return { nome: `${ev.tipo === 'cce' ? 'Carta-de-correcao-' + ev.seq : 'Cancelamento'}-NFe-${nota.serie}-${nota.numero}.pdf`, pdf_base64: pdf.toString('base64') }
   },
 
   async danfe(b, u) {

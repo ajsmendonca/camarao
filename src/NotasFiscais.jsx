@@ -308,6 +308,11 @@ function ListaNotas({ notas, codViveiro, despescas, onAlterado }) {
 }
 
 function DetalheNota({ nota, onAlterado }) {
+  const [eventos, setEventos] = useState(null)
+  useEffect(() => {
+    supabase.from('nfe_eventos').select('id, tipo, seq, texto, protocolo, cstat, motivo, lancado_por, criado_em').eq('nota_id', nota.id).order('criado_em')
+      .then(({ data }) => setEventos(data || []))
+  }, [nota.id, nota.status])
   const [acao, setAcao] = useState(null)       // 'cancelar' | 'cce' | 'inutilizar'
   const [texto, setTexto] = useState('')
   const [msg, setMsg] = useState(null)
@@ -331,6 +336,12 @@ function DetalheNota({ nota, onAlterado }) {
         {nota.status === 'autorizada' && <button onClick={() => setAcao('cce')}>Carta de correção</button>}
         {nota.status === 'autorizada' && <button onClick={() => setAcao('cancelar')} title={horas > 24 ? 'Passou de 24 h: a SEFAZ pode recusar o cancelamento' : ''}>Cancelar nota</button>}
       </div>
+      {eventos?.length > 0 && (
+        <div className="nf-eventos">
+          <b>Eventos da nota</b>
+          {eventos.map((ev) => <ItemEvento key={ev.id} ev={ev} />)}
+        </div>
+      )}
       {acao && (
         <div className="nf-evento">
           <label className="nf-campo"><span>{acao === 'cancelar' ? 'Motivo do cancelamento (mín. 15 letras)' : acao === 'cce' ? 'Texto da correção (mín. 15 letras; não pode mudar valores, quantidade, cliente nem data)' : 'Motivo da inutilização (mín. 15 letras)'}</span>
@@ -347,6 +358,29 @@ function DetalheNota({ nota, onAlterado }) {
         </div>
       )}
       {msg && <p className={`p-msg ${msg.ok ? '' : 'ruim'}`}>{msg.texto}</p>}
+    </div>
+  )
+}
+
+function ItemEvento({ ev }) {
+  const [msg, setMsg] = useState(null)
+  const ok = ['135', '136', '155'].includes(ev.cstat)
+  const baixa = async (formato) => {
+    setMsg(null)
+    try {
+      const r = await nfe('evento', { evento_id: ev.id, formato })
+      if (formato === 'xml') return baixarArquivo(r.nome, r.xml, 'application/xml')
+      const bin = Uint8Array.from(atob(r.pdf_base64), (c) => c.charCodeAt(0))
+      baixarArquivo(r.nome, new Blob([bin], { type: 'application/pdf' }))
+    } catch (e) { setMsg(e.message) }
+  }
+  return (
+    <div className="nf-ev">
+      <span>{ev.tipo === 'cce' ? `✉️ Carta de correção nº ${ev.seq}` : ev.tipo === 'cancelamento' ? '🚫 Cancelamento' : '➖ Inutilização'} · {dataBR(ev.criado_em)} · {ev.lancado_por}
+        {ok ? ` · protocolo ${ev.protocolo}` : <b className="ruim"> · não registrado: {ev.cstat} {ev.motivo}</b>}
+        <br /><small>“{ev.texto}”</small></span>
+      {ok && <span className="nf-ev-bt"><button onClick={() => baixa('pdf')}>🖨️ Imprimir (PDF)</button><button onClick={() => baixa('xml')}>XML</button></span>}
+      {msg && <small className="ruim">{msg}</small>}
     </div>
   )
 }

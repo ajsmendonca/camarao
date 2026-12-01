@@ -170,3 +170,59 @@ export async function danfePdf(nota, cfg) {
   doc.end()
   return fim
 }
+
+// Comprovante de evento: carta de correção (DACCe) ou cancelamento, para imprimir junto com o DANFE
+export async function eventoPdf(evento, nota, cfg) {
+  const em = cfg.emitente || {}
+  const de = nota.destinatario || {}
+  const xml = evento.xml || ''
+  const pega = (t) => (xml.match(new RegExp(`<${t}>([^<]*)</${t}>`)) || [])[1] || ''
+  const dhReg = pega('dhRegEvento') || evento.criado_em
+  const cce = evento.tipo === 'cce'
+  const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: cce ? `Carta de correção ${evento.seq} - NF-e ${nota.numero}` : `Cancelamento NF-e ${nota.numero}` } })
+  const partes = []
+  doc.on('data', (c) => partes.push(c))
+  const fim = new Promise((r) => doc.on('end', () => r(Buffer.concat(partes))))
+  const M = 32, W = 595.28 - 2 * M
+  const cx = (x, y, w, h, rot, val, o = {}) => {
+    doc.lineWidth(0.6).rect(x, y, w, h).stroke()
+    doc.font('Helvetica').fontSize(6).fillColor('#000').text(rot.toUpperCase(), x + 3, y + 2.5, { width: w - 6, lineBreak: false })
+    doc.font(o.negrito ? 'Helvetica-Bold' : 'Helvetica').fontSize(o.tam || 9.5).text(String(val ?? ''), x + 3, y + 11, { width: w - 6, height: h - 12 })
+  }
+  let y = M
+  doc.font('Helvetica-Bold').fontSize(14).text(cce ? 'CARTA DE CORREÇÃO ELETRÔNICA' : 'EVENTO DE CANCELAMENTO DE NF-e', M, y, { width: W, align: 'center' })
+  y += 18
+  doc.font('Helvetica').fontSize(8).text(cce ? 'Documento auxiliar da carta de correção eletrônica (CC-e) — não substitui a NF-e' : 'Comprovante do registro do cancelamento na SEFAZ', M, y, { width: W, align: 'center' })
+  y += 18
+  cx(M, y, W * 0.6, 34, 'Emitente', `${em.razao || ''} — CNPJ ${cnpjFmt(em.cnpj)} — IE ${em.ie || ''}`)
+  cx(M + W * 0.6, y, W * 0.4, 34, 'Endereço', `${em.municipio || ''} - ${em.uf || ''}`)
+  y += 34
+  cx(M, y, W * 0.6, 34, 'Destinatário', `${de.nome || ''} — ${cnpjFmt(de.documento)}`)
+  cx(M + W * 0.6, y, W * 0.4, 34, 'NF-e', `Nº ${nota.numero} · Série ${nota.serie} · emitida em ${dataBR(nota.emitida_em)}`)
+  y += 34
+  cx(M, y, W, 30, 'Chave de acesso da NF-e', chaveFmt(nota.chave), { negrito: true })
+  y += 30
+  const w4 = W / 4
+  cx(M, y, w4, 34, 'Evento', cce ? `110110 — Carta de correção` : '110111 — Cancelamento', { tam: 8.5 })
+  cx(M + w4, y, w4, 34, cce ? 'Sequência' : 'Protocolo da NF-e', cce ? String(evento.seq) : nota.protocolo)
+  cx(M + 2 * w4, y, w4, 34, 'Protocolo do evento', evento.protocolo, { negrito: true })
+  cx(M + 3 * w4, y, w4, 34, 'Registrado na SEFAZ em', `${dataBR(dhReg)} ${horaBR(dhReg)}`)
+  y += 34
+  cx(M, y, W, 30, 'Situação', `${evento.cstat || ''} — ${evento.motivo || ''}${Number(nota.ambiente) === 2 ? '  (ambiente de homologação — sem valor fiscal)' : ''}`)
+  y += 38
+  doc.font('Helvetica-Bold').fontSize(9).text(cce ? 'CORREÇÃO' : 'JUSTIFICATIVA DO CANCELAMENTO', M, y); y += 12
+  const hTxt = Math.max(80, doc.font('Helvetica').fontSize(10.5).heightOfString(evento.texto || '', { width: W - 12 }) + 16)
+  doc.lineWidth(0.6).rect(M, y, W, hTxt).stroke()
+  doc.font('Helvetica').fontSize(10.5).text(evento.texto || '', M + 6, y + 8, { width: W - 12 })
+  y += hTxt + 12
+  if (cce) {
+    doc.font('Helvetica-Bold').fontSize(9).text('CONDIÇÕES DE USO', M, y); y += 12
+    doc.font('Helvetica').fontSize(8).text('A Carta de Correção é disciplinada pelo § 1º-A do art. 7º do Convênio S/N, de 15 de dezembro de 1970, e pode ser utilizada para regularização de erro ocorrido na emissão de documento fiscal, desde que o erro não esteja relacionado com: I - as variáveis que determinam o valor do imposto, tais como base de cálculo, alíquota, diferença de preço, quantidade, valor da operação ou da prestação; II - a correção de dados cadastrais que implique mudança do remetente ou do destinatário; III - a data de emissão ou de saída.', M, y, { width: W, align: 'justify' })
+  }
+  doc.font('Helvetica').fontSize(7).fillColor('#555').text(`Lançado por ${evento.lancado_por || ''} · ${dataBR(evento.criado_em)} ${horaBR(evento.criado_em)}`, M, 842 - M - 10, { width: W, align: 'right' })
+  if (Number(nota.ambiente) === 2) {
+    doc.save().rotate(-35, { origin: [297, 470] }).font('Helvetica-Bold').fontSize(54).fillColor('#c0392b').opacity(0.15).text('SEM VALOR FISCAL', 0, 440, { width: 595, align: 'center' }).restore()
+  }
+  doc.end()
+  return fim
+}
