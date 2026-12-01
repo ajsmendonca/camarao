@@ -131,7 +131,8 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      (só admin), status, emitir (síncrono indSinc=1; 103 → consulta recibo; rejeitada pode ser **reenviada com o mesmo número**), consultar,
      cancelar (110111, justificativa ≥ 15), cce (110110, até 20), inutilizar, xml, danfe, **evento** (PDF da carta de correção — DACCe — ou do
      cancelamento, e XML do procEventoNFe; na lista, ao abrir a nota aparece "Eventos da nota" com 🖨️ Imprimir e XML).
-     Homologação em 01/12/2026: NF-e nº 1 série 2 autorizada (prot. 328260000029229) e CC-e nº 1 registrada (135).
+     Homologação em 01/12/2026 — tudo testado: NF-e nº 1 série 2 autorizada (prot. 328260000029229), CC-e nº 1 (prot. 328260000029230),
+     cancelamento (prot. 328260000029234), DANFE, PDF/XML dos eventos. Falta: Antônio virar para produção (série 2, próximo 49).
    - **Segurança**: o servidor age **com o login de quem chama** (token do Supabase + anon key; RLS: gestor/admin gravam notas e eventos, só admin o
      certificado; `nfe_reserva_numero` confere eh_gestor). **Não usa a chave de service role** (a cópia para o Vercel foi bloqueada e o desenho
      mudou). Único segredo no Vercel: `NFE_CHAVE` (32 bytes aleatórios, "sensitive", só produção) que decifra o certificado em `nfe_certificado`.
