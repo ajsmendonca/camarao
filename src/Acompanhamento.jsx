@@ -60,8 +60,15 @@ function useDados(viveiros, online, periodo, consultas) {
 // ---------- moldura comum: filtros + conteúdo + formulário ao lado ----------
 function Moldura({ viveiros, vid, setVid, periodo, setPeriodo, erro, carregando, children, form, tituloForm }) {
   const ativos = viveiros.filter((v) => v.ciclo)
+  // no celular o formulário fica fechado no topo (botão "＋ Lançar"); no computador fica sempre aberto ao lado
+  const [aberto, setAberto] = useState(false)
   return (
     <div className="painel e-duas e-acomp">
+      <section className={`p-bloco e-form e-lancar ${aberto ? 'aberto' : ''}`}>
+        <button type="button" className="e-lancar-btn" onClick={() => setAberto((x) => !x)} aria-expanded={aberto}>{aberto ? '✕ Fechar' : `＋ ${tituloForm}`}</button>
+        <h2>{tituloForm}</h2>
+        <div className="e-lancar-corpo">{form}</div>
+      </section>
       <div className="e-col">
         <div className="e-filtros">
           <div className="chips-v" role="group" aria-label="Viveiro">
@@ -77,7 +84,6 @@ function Moldura({ viveiros, vid, setVid, periodo, setPeriodo, erro, carregando,
         {carregando && <p className="p-vazio">Carregando…</p>}
         {children}
       </div>
-      <section className="p-bloco e-form"><h2>{tituloForm}</h2>{form}</section>
     </div>
   )
 }

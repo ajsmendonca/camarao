@@ -16,6 +16,9 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   Estoque (só saldo) e os cartões dos viveiros. Perfil campo só vê o coletor.
 - **Escritório** (`src/Escritorio.jsx`, gestor/admin; menu lateral; no celular < 900 px vira botão **☰ Menu** no topo que abre a lista completa com os grupos; tabelas largas rolam para o lado com a 1ª coluna fixa):
   Menu em 3 grupos — **Produção**, **Acompanhamento do campo**, **Gestão** (25/11/2026).
+  **Lançar pelo escritório (01/12/2026)**: nas páginas de Acompanhamento o formulário fica à direita (fixo ao rolar) no computador; em tela
+  < 1100 px vira o botão laranja **"＋ Lançar …"** no topo, que abre o formulário. Painel tem a faixa **"Lançar:"** com atalhos
+  (trato/bandejas, pesagem, biometria, água, ocorrência, insumo). **Pesar ração** também está no menu do escritório.
   **Acompanhamento do campo** (`src/Acompanhamento.jsx`; lê do banco, filtro por viveiro e período 7/15/30/90 dias/ciclo; formulário de
   lançamento ao lado): **Ração** (resumo por viveiro: plano, hoje, % do plano, tratos, ontem, média 7 d, bandejas, consumida, FCA;
   matriz dia × viveiro do colocado com letra Z/P/M das bandejas; por viveiro: gráfico colocado × consumido, bandejas e tratos),

@@ -327,6 +327,9 @@ export default function App() {
         usuario={`${operador}${admin ? ' · admin' : ' · gestor'}`}
         onEnvios={() => { setModo('campo'); setTela('envios') }} onColetor={() => { setModo('campo'); setTela('inicio') }} onSair={sairApp}>
         <div key={chave} className="esc-pagina">
+          {pagina === 'painel' && <div className="painel e-atalhos"><span>Lançar:</span>
+            {[['racao', '🍚 Trato / bandejas'], ['pesar', '📋 Pesagem'], ['biometria', '⚖️ Biometria'], ['agua', '💧 Água'], ['ocorrencias', '⚠️ Ocorrência'], ['insumos', '🧪 Insumo']]
+              .map(([p, t]) => <button key={p} type="button" onClick={() => setPagina(p)}>{t}</button>)}</div>}
           {pagina === 'painel' && <Painel cad={cad} viveiros={viveiros} produtos={produtos} previsoes={previsoes} clientes={clientes} online={online} />}
           {pagina === 'ciclos' && <><PaginaCiclos viveiros={viveiros} sel={sel} onSel={setSel}>
             {v ? <FormCiclo key={sel} vidInicial={sel} viveiros={viveiros} pls={pls} fornecedores={cad.fornecedores || []} onSalvar={salvar}
@@ -340,8 +343,10 @@ export default function App() {
             : <PlanoTabela viveiros={viveiros} racoes={racoes} tratosPadrao={tratosPadrao} onSalvar={salvar} onDetalhar={setSel} />)}
           {pagina === 'racao' && <PaginaRacao viveiros={viveiros} produtos={produtos} online={online}>
             <RacaoEscritorio viveiros={viveiros} racoes={racoes} tratos={tratosPadrao} onSalvar={salvar} /></PaginaRacao>}
-          {pagina === 'biometria' && <><div className="painel"><AjusteSobrevivencia viveiros={viveiros} onSalvar={salvar} /></div>
-            <PaginaBiometria viveiros={viveiros} online={online}><FormBiometria viveiros={viveiros} onSalvar={salvar} /></PaginaBiometria></>}
+          {pagina === 'pesar' && <div className="painel"><section className="p-bloco e-form e-estreito">
+            <TelaPesar viveiros={viveiros} racoes={racoes} checagem={cad.config.checagem} onSalvar={salvar} /></section></div>}
+          {pagina === 'biometria' && <><PaginaBiometria viveiros={viveiros} online={online}><FormBiometria viveiros={viveiros} onSalvar={salvar} /></PaginaBiometria>
+            <div className="painel"><AjusteSobrevivencia viveiros={viveiros} onSalvar={salvar} /></div></>}
           {pagina === 'agua' && <PaginaAgua viveiros={viveiros} online={online}><FormAgua viveiros={viveiros} params={cad.config.parametros_agua} onSalvar={salvar} /></PaginaAgua>}
           {pagina === 'ocorrencias' && <PaginaOcorrencias viveiros={viveiros} online={online}><FormOcorrencia viveiros={viveiros} onSalvar={salvar} /></PaginaOcorrencias>}
           {pagina === 'insumos' && <PaginaInsumos viveiros={viveiros} produtos={produtos} online={online}><FormInsumo viveiros={viveiros} insumos={insumos} onSalvar={salvar} /></PaginaInsumos>}

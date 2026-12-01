@@ -25,6 +25,7 @@ export const MENU = [
   ['plano', '📋', 'Plano de ração'],
   ['despescas', '🧺', 'Despescas'],
   ['racao', '🍚', 'Ração', 'Acompanhamento do campo'],
+  ['pesar', '📋', 'Pesar ração'],
   ['biometria', '⚖️', 'Biometria'],
   ['agua', '💧', 'Água'],
   ['ocorrencias', '⚠️', 'Ocorrências'],
