@@ -149,8 +149,18 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
   const pareceDaNota = (r) => (r.nf_numero && nfNota && String(Number(r.nf_numero)) === String(Number(nfNota)))
   const recs = [...recebimentos].sort((a, b) => Number(pareceDaNota(b)) - Number(pareceDaNota(a)))
   const [modoEst, setModoEst] = useState(recebimentos.length ? 'ligar' : 'nova')
-  const [marcados, setMarcados] = useState(() => recs.filter(pareceDaNota).map((r) => r.id))
+  // itens do mesmo recebimento (uma nota com vários produtos) andam juntos ao marcar/desmarcar
+  const doGrupo = (r) => (r.recebimento_id ? recs.filter((x) => x.recebimento_id === r.recebimento_id).map((x) => x.id) : [r.id])
+  const [marcados, setMarcados] = useState(() => [...new Set(recs.filter(pareceDaNota).flatMap(doGrupo))])
+  const marcar = (r, sim) => setMarcados((m) => (sim ? [...new Set([...m, ...doGrupo(r)])] : m.filter((x) => !doGrupo(r).includes(x))))
   const qSel = recs.filter((r) => marcados.includes(r.id)).reduce((s, r) => s + r.quantidade, 0)
+  // R$ de cada item: proporcional à quantidade; o gestor pode digitar outro (produtos diferentes têm preços diferentes)
+  const [valores, setValores] = useState({})
+  const proporcional = (r) => Math.round(nota.valor * (qSel ? r.quantidade / qSel : 0) * 100) / 100
+  const valorDe = (r) => { const t = valores[r.id]; if (t == null || String(t).trim() === '') return proporcional(r); const n = Number(String(t).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : NaN }
+  const somaSel = recs.filter((r) => marcados.includes(r.id)).reduce((s, r) => s + valorDe(r), 0)
+  const difSoma = Math.round((somaSel - nota.valor) * 100) / 100
+  const moeda = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const nomeProd = (id) => produtos.find((p) => p.id === id)?.nome || 'produto'
   const unid = (id) => produtos.find((p) => p.id === id)?.unidade || ''
   const verFoto = async (r) => { try { window.open(await urlFotoRecebimento(r.foto_path), '_blank') } catch (e) { alert('Não foi possível abrir a foto: ' + e.message) } }
@@ -160,7 +170,7 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
   const abertos = viveiros.filter((v) => v.ciclo)
   const fator = (pid) => (produtos.find((p) => p.id === pid)?.categoria === 'pos_larva' ? 1000 : 1)
   const salvar = () => onSalvar(destino, destino === 'estoque' && modoEst === 'ligar' ? {
-    ligar: recs.filter((r) => marcados.includes(r.id)).map((r) => ({ id: r.id, valor: Math.round(nota.valor * (qSel ? r.quantidade / qSel : 0) * 100) / 100 })),
+    ligar: recs.filter((r) => marcados.includes(r.id)).map((r) => ({ id: r.id, valor: Math.round(valorDe(r) * 100) / 100 })),
   } : {
     ciclo,
     linhas: linhas.map((l) => ({ produto: l.produto, q: (num(l.q) || 0) * fator(l.produto), v: l.v === '' ? null : num(l.v) })),
@@ -180,13 +190,22 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
           Marque o(s) que esta nota paga: o valor (R$ {Number(nota.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}) é dividido pela quantidade.</small>
         <div className="p-recs">{recs.map((r) => (
           <label key={r.id} className={`p-rec ${pareceDaNota(r) ? 'sugerido' : ''}`}>
-            <input type="checkbox" checked={marcados.includes(r.id)} onChange={(e) => setMarcados((m) => (e.target.checked ? [...m, r.id] : m.filter((x) => x !== r.id)))} />
+            <input type="checkbox" checked={marcados.includes(r.id)} onChange={(e) => marcar(r, e.target.checked)} />
             <span><b>{dataBR(r.data)} · {nomeProd(r.produto_id)} · {r.quantidade.toLocaleString('pt-BR')} {unid(r.produto_id)}</b>
               <small>{[r.nf_numero && `NF ${r.nf_numero}`, r.fornecedor, r.lancado_por && `lançado por ${r.lancado_por}`].filter(Boolean).join(' · ') || r.documento || ''}
                 {pareceDaNota(r) && ' · ✓ mesmo nº de NF'}
-                {marcados.includes(r.id) && qSel > 0 && ` → R$ ${(nota.valor * r.quantidade / qSel).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</small></span>
+                {r.recebimento_id && doGrupo(r).length > 1 && ` · recebimento com ${doGrupo(r).length} itens`}</small></span>
+            {marcados.includes(r.id) && (
+              <span className="p-rec-valor" onClick={(e) => e.preventDefault()}>R$
+                <input inputMode="decimal" value={valores[r.id] ?? ''} placeholder={moeda(proporcional(r))}
+                  onChange={(e) => setValores((v) => ({ ...v, [r.id]: e.target.value }))} /></span>)}
             {r.foto_path && <button type="button" className="p-acao sec" onClick={(e) => { e.preventDefault(); verFoto(r) }}>📷 foto</button>}
           </label>))}</div>
+        {marcados.length > 0 && (
+          <small className={`p-nota ${Math.abs(difSoma) >= 0.01 || Number.isNaN(somaSel) ? 'p-alerta' : ''}`}>
+            {Number.isNaN(somaSel) ? 'Valor digitado inválido.' : `Soma dos itens: R$ ${moeda(somaSel)}` + (Math.abs(difSoma) >= 0.01
+              ? ` — ${difSoma > 0 ? 'passa' : 'falta'} R$ ${moeda(Math.abs(difSoma))} em relação à nota (R$ ${moeda(nota.valor)}).` : ' = valor da nota ✓')}
+            {' '}Em branco = dividido pela quantidade.</small>)}
       </>)}
       {destino === 'estoque' && modoEst === 'nova' && (<>
         {linhas.map((l, i) => (
@@ -208,7 +227,7 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
         </select>
       )}
       <div className="p-filtros">
-        <button className="p-acao" disabled={(destino === 'ciclo' && !ciclo) || (destino === 'estoque' && modoEst === 'ligar' && !marcados.length)} onClick={salvar}>Salvar</button>
+        <button className="p-acao" disabled={(destino === 'ciclo' && !ciclo) || (destino === 'estoque' && modoEst === 'ligar' && (!marcados.length || Number.isNaN(somaSel)))} onClick={salvar}>Salvar</button>
         <button className="p-acao sec" onClick={onFechar}>Cancelar</button>
       </div>
     </div>

@@ -1073,3 +1073,5 @@ drop policy if exists "recebimentos_enviar" on storage.objects;
 create policy "recebimentos_enviar" on storage.objects for insert to authenticated with check (bucket_id = 'recebimentos');
 drop policy if exists "recebimentos_ver" on storage.objects;
 create policy "recebimentos_ver" on storage.objects for select to authenticated using (bucket_id = 'recebimentos' and eh_gestor());
+-- um recebimento (uma nota) pode ter vários itens: todos com o mesmo recebimento_id, NF, fornecedor e foto
+alter table estoque_movimentos add column if not exists recebimento_id uuid;

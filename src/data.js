@@ -195,7 +195,7 @@ export async function sincronizar() {
         // recebimento com foto da nota: sobe a foto (Storage, bucket recebimentos) antes do registro; guardada no aparelho até subir
         if (item.tipo === 'estoque' && dados.foto_b64) {
           const bin = Uint8Array.from(atob(dados.foto_b64), (c) => c.charCodeAt(0))
-          const caminho = `${item.id}.jpg`
+          const caminho = dados.foto_path || `${item.id}.jpg`   // nota com vários itens: a foto é do recebimento todo
           const { error: ef } = await supabase.storage.from('recebimentos').upload(caminho, bin, { contentType: 'image/jpeg', upsert: false })
           if (ef && !/exists|duplicate/i.test(ef.message)) { erro = 'foto da nota: ' + ef.message; break }
           dados.foto_path = caminho
@@ -285,7 +285,7 @@ export async function carregarPainel(cad) {
     supabase.from('financeiro_destino').select('*'),
     supabase.from('estoque_movimentos').select('id, produto_id, quantidade, valor, apresentame_id, origem').not('apresentame_id', 'is', null),
     // recebimentos lançados no app que ainda esperam a nota do Apresenta.me
-    supabase.from('estoque_movimentos').select('id, produto_id, data, quantidade, nf_numero, fornecedor, documento, foto_path, lancado_por, criado_em')
+    supabase.from('estoque_movimentos').select('id, produto_id, data, quantidade, nf_numero, fornecedor, documento, foto_path, lancado_por, criado_em, recebimento_id')
       .eq('tipo', 'entrada').is('apresentame_id', null).gte('data', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)).order('data', { ascending: false }),
   ])
   const erro = [res, bio, rac, ag, ret, enc, fin, cus, notas, dest, ent, rec].find((r) => r.error)?.error

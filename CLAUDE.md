@@ -285,7 +285,11 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   enviada no sync para o Storage (bucket privado **recebimentos**, `<id>.jpg`; todos enviam, só gestor vê — `urlFotoRecebimento`, link de 1 h).
   Estoque (escritório) mostra **"Recebimentos aguardando nota do Apresenta.me"**. Financeiro › Notas › Classificar › Entrada no estoque ›
   **"Ligar a recebimento já lançado"**: lista os recebimentos sem nota (sugere/pré-marca o de mesmo nº de NF), grava `apresentame_id` e `valor`
-  (valor da nota dividido pela quantidade) — sem lançar a quantidade de novo. Desfazer: recebimento só é desligado; entrada criada pela nota
+  (valor da nota dividido pela quantidade) — sem lançar a quantidade de novo.
+  **Vários itens por nota (01/12/2026, pergunta do Antônio)**: um recebimento = uma NF; fornecedor, nº da NF, data e foto uma vez só, e os itens
+  com **"＋ Outro produto desta nota"**. Cada item é uma linha de `estoque_movimentos` com o mesmo `recebimento_id` (uuid) e `foto_path`
+  `<recebimento_id>.jpg` (a foto sobe com o 1º item). Ao ligar a nota, marcar um item marca todos do recebimento; o R$ de cada item vem
+  proporcional à quantidade e pode ser digitado (mostra a soma × valor da nota). Desfazer: recebimento só é desligado; entrada criada pela nota
   (`origem='nota'`) é apagada. Testado em 01/12/2026 com usuário de campo temporário (registro, foto e saldo) e limpo depois.
 - **Pós-larva no estoque** (categoria `pos_larva`, unidade PL; entrada/contagem digitadas em milheiros): entrada = PL compradas;
   povoamento escolhe o lote e **sai do estoque**; contagem acerta as diferenças (bônus do laboratório, perdas).

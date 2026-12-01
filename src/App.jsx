@@ -1279,14 +1279,16 @@ function SaldoEstoque({ produtos, viveiros, gestor }) {
   </>)
 }
 
-// Entrada / recebimento de mercadoria: quantidade, fornecedor, nº da NF e foto da nota. Lançado pela fazenda (coletor) ou pelo escritório;
-// o valor vem depois, quando o escritório liga a nota do Apresenta.me (Financeiro › Notas › Entrada no estoque › ligar ao recebimento).
+// Recebimento de mercadoria (uma nota fiscal): fornecedor, nº da NF, data e foto uma vez só, e um ou mais itens (produto + quantidade).
+// Lançado pela fazenda (coletor) ou pelo escritório; o valor vem depois, quando o escritório liga a nota do Apresenta.me
+// (Financeiro › Notas › Entrada no estoque › ligar ao recebimento). Cada item vira uma entrada de estoque com o mesmo recebimento_id.
 function FormEntrada({ produtos, onSalvar, fornecedores = [] }) {
-  const [produto, setProduto] = useState(null)
-  const [data, setData] = useState(hoje())
-  const [modo, setModo] = useState('kg')       // kg direto ou em sacos
+  const [itens, setItens] = useState([])        // itens já adicionados: { produto_id, quantidade, desc }
+  const [produto, setProduto] = useState(null)  // item em edição
+  const [modo, setModo] = useState('kg')        // kg direto ou em sacos
   const [qtd, setQtd] = useState('')
   const [kgSaco, setKgSaco] = useState('25')
+  const [data, setData] = useState(hoje())
   const [forn, setForn] = useState('')
   const [nf, setNf] = useState('')
   const [obs, setObs] = useState('')
@@ -1296,17 +1298,40 @@ function FormEntrada({ produtos, onSalvar, fornecedores = [] }) {
   const emSacos = prod?.unidade === 'kg' && modo === 'sacos'
   const fator = prod?.categoria === 'pos_larva' ? 1000 : 1 // PL digitada em milheiros
   const q = emSacos ? (num(qtd) || 0) * (num(kgSaco) || 0) : num(qtd) * fator
+  const atualOk = prod && q > 0
+  const descItem = () => `${prod.nome}: ${qtdProd(prod, q)}${emSacos ? ` (${fq(num(qtd))} sc × ${fq(num(kgSaco))} kg)` : ''}`
+  const adicionar = () => {
+    if (!atualOk) return
+    setItens((l) => [...l, { produto_id: produto, quantidade: Math.round(q * 100) / 100, desc: descItem() }])
+    setProduto(null); setQtd(''); setModo('kg')
+  }
+  const todos = [...itens, ...(atualOk ? [{ produto_id: produto, quantidade: Math.round(q * 100) / 100, desc: descItem() }] : [])]
   const alertas = []
-  if (prod && prod.unidade === 'kg' && q > 50000) alertas.push(`${fq(q)} kg é uma entrada muito grande — confira.`)
-  if (prod && q > 0 && !nf.trim()) alertas.push('Sem número da nota fiscal: o escritório vai precisar dele para ligar a nota do Apresenta.me.')
+  todos.forEach((it) => { const p = produtos.find((x) => x.id === it.produto_id); if (p?.unidade === 'kg' && it.quantidade > 50000) alertas.push(`${p.nome}: ${fq(it.quantidade)} kg é muito — confira.`) })
+  if (todos.length && !nf.trim()) alertas.push('Sem número da nota fiscal: o escritório vai precisar dele para ligar a nota do Apresenta.me.')
   const pegaFoto = async (e) => {
     const f = e.target.files?.[0]
     if (!f) return
     setLendoFoto(true)
     try { setFoto(await comprimirFoto(f)) } catch { setFoto(null) } finally { setLendoFoto(false) }
   }
+  const salvar = () => {
+    const rid = uuid()
+    const comum = { data, tipo: 'entrada', fornecedor: forn.trim() || null, nf_numero: nf.trim() || null, origem: 'recebimento', recebimento_id: rid,
+      documento: [nf.trim() && `NF ${nf.trim()}`, forn.trim()].filter(Boolean).join(' · ') || null, observacao: obs.trim() || null,
+      ...(foto ? { foto_path: `${rid}.jpg` } : {}) }
+    onSalvar('estoque', comum, todos.map((it, i) => ({ tipo: 'estoque', dados: { ...comum, produto_id: it.produto_id, quantidade: it.quantidade,
+      ...(foto && i === 0 ? { foto_b64: foto } : {}) } })))
+  }
   return (<>
-    <EscolhaProduto rotulo="Produto recebido" produtos={produtos} valor={produto} onChange={setProduto} todos />
+    {itens.length > 0 && (
+      <div className="etapa receb-itens">
+        <b>Itens desta nota ({itens.length})</b>
+        {itens.map((it, i) => <div key={i} className="receb-item"><span>{it.desc}</span>
+          <button type="button" className="excluir" onClick={() => setItens((l) => l.filter((_, j) => j !== i))}>Tirar</button></div>)}
+      </div>
+    )}
+    <EscolhaProduto rotulo={itens.length ? 'Outro produto desta nota' : 'Produto recebido'} produtos={produtos} valor={produto} onChange={setProduto} todos />
     {prod && (<>
       {prod.unidade === 'kg' && <Alternar opcoes={[['kg', 'Em kg'], ['sacos', 'Em sacos']]} valor={modo} onChange={setModo} />}
       {emSacos ? (
@@ -1317,6 +1342,9 @@ function FormEntrada({ produtos, onSalvar, fornecedores = [] }) {
       ) : <CampoNum rotulo={fator > 1 ? 'PL recebidas (milheiros)' : 'Quantidade recebida'} valor={qtd} onChange={setQtd} sufixo={fator > 1 ? 'mil PL' : prod.unidade} grande />}
       <div className="resultado"><span>Saldo depois da entrada</span><b>{qtdProd(prod, prod.saldo + (q > 0 ? q : 0))}</b>
         {emSacos && q > 0 && <small>{fq(q)} kg recebidos</small>}</div>
+    </>)}
+    {atualOk && <button type="button" className="mais" onClick={adicionar}>＋ Outro produto desta nota</button>}
+    {todos.length > 0 && (<>
       <label className="campo"><span>Fornecedor</span>
         <input value={forn} onChange={(e) => setForn(e.target.value)} placeholder="Quem entregou (ex.: Guaraves)" list="lista-fornecedores" />
         <datalist id="lista-fornecedores">{fornecedores.map((f) => <option key={f} value={f} />)}</datalist></label>
@@ -1331,12 +1359,9 @@ function FormEntrada({ produtos, onSalvar, fornecedores = [] }) {
         <input type="date" value={data} max={hoje()} onChange={(e) => setData(e.target.value)} /></label>
       <label className="campo"><span>Observação</span>
         <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Opcional (sacos rasgados, falta, troca…)" /></label>
+      {todos.length > 1 && <p className="dica esq">Esta nota vai entrar com {todos.length} itens: {todos.map((t) => t.desc).join(' · ')}.</p>}
     </>)}
-    <Salvar pronto={prod && q > 0 && data && !lendoFoto} alertas={alertas}
-      onSalvar={() => onSalvar('estoque', { produto_id: produto, data, tipo: 'entrada', quantidade: Math.round(q * 100) / 100,
-        fornecedor: forn.trim() || null, nf_numero: nf.trim() || null, origem: 'recebimento',
-        documento: [nf.trim() && `NF ${nf.trim()}`, forn.trim()].filter(Boolean).join(' · ') || null,
-        observacao: obs.trim() || null, ...(foto ? { foto_b64: foto } : {}) })} />
+    <Salvar pronto={todos.length > 0 && data && !lendoFoto} alertas={alertas} onSalvar={salvar} />
   </>)
 }
 
