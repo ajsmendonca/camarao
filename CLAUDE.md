@@ -119,6 +119,32 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
    - O Antônio já tem a chave de API; vai como segredo no Supabase (Edge Function), nunca no app nem no chat.
    - API: `financial.transactions.index` com filtros `business_id`, `cost_center_id`, `type` (debit/credit), include `plan`.
 
+4. **Nota fiscal de produto (NF-e modelo 55)** — feito em 01/12/2026. Decidido pelo Antônio: **emissão direta com a SEFAZ, dentro do
+   sistema** (sem emissor contratado); **série 3 a partir do nº 1** (Meu Pescado usa a série 2 — última NF 48 — e o SAP outra).
+   NFS-e de aluguéis: esperar (ele vai mandar as notas; aluguel em geral não tem ISS — confirmar com o contador).
+   - **Servidor** `api/nfe.js` (função do Vercel, região **gru1** São Paulo; `api/_nfe/`: `xml.js` monta NF-e 4.00 / eventos / inutilização,
+     `certificado.js` lê o .pfx com node-forge, assina XMLDSig RSA-SHA1/C14N com xml-crypto e cifra AES-256-GCM, `sefaz.js` SOAP 1.2 com TLS
+     mútuo na **SVRS** (autoriza Sergipe; cUF 28), `danfe.js` DANFE retrato com pdfkit + código de barras bwip-js). Ações: info, certificado
+     (só admin), status, emitir (síncrono indSinc=1; 103 → consulta recibo; rejeitada pode ser **reenviada com o mesmo número**), consultar,
+     cancelar (110111, justificativa ≥ 15), cce (110110, até 20), inutilizar, xml, danfe.
+   - **Segurança**: o servidor age **com o login de quem chama** (token do Supabase + anon key; RLS: gestor/admin gravam notas e eventos, só admin o
+     certificado; `nfe_reserva_numero` confere eh_gestor). **Não usa a chave de service role** (a cópia para o Vercel foi bloqueada e o desenho
+     mudou). Único segredo no Vercel: `NFE_CHAVE` (32 bytes aleatórios, "sensitive", só produção) que decifra o certificado em `nfe_certificado`.
+     TLS com a SEFAZ: tenta verificação completa; se a cadeia ICP-Brasil não for reconhecida, confere o nome do servidor **antes** de enviar
+     e loga o emissor (`[nfe] TLS sem cadeia reconhecida`) — depois dá para fixar a cadeia.
+   - **Banco**: `nfe_config` (ambiente 2=homologação/1=produção, série, `proximo_numero` e `proximo_numero_homolog` separados, emitente,
+     padrões, resp_tecnico), `produtos_fiscais` (I0119 Camarão Médio in Natura com cabeça, NCM 03061710, CST 000, CFOP 5101/6101, ICMS 19%
+     SE / 12% outros estados, PIS/COFINS CST 06 — **confirmar com o contador**), `notas_fiscais` (status processando|autorizada|rejeitada|
+     cancelada|denegada|inutilizada; xml = nfeProc), `nfe_eventos`, `nfe_certificado`; clientes ganharam ie, ind_ie, logradouro, numero,
+     complemento, bairro, cep, cod_municipio, uf, email. Emitente pela NF 48: CNPJ 07.330.729/0001-75, IE 271115513, CRT 3 (Lucro
+     Presumido), Itaporanga D'Ajuda IBGE 2803203 (conferir na 1ª nota de teste).
+   - **Telas**: escritório › **Notas fiscais** (faixa do ambiente; emitir a partir de uma despesca dos últimos 60 dias — cliente e preço da
+     previsão — ou avulsa; cadastro fiscal do cliente com "buscar pelo CNPJ" na BrasilAPI pelo navegador; lista com DANFE, XML, consultar,
+     reenviar, inutilizar, carta de correção, cancelar) e Configurações › **Nota fiscal** (certificado A1, testar conexão, emitente, ambiente,
+     série/próximo número, padrões, responsável técnico, produtos). Passar para produção pede confirmação.
+   - Não suportado ainda: venda a consumidor final de outro estado (DIFAL), grupo IBS/CBS da reforma (opcional no esquema PL_010 v1.30),
+     NFC-e. XML validado contra os XSD oficiais do pacote PL_010 v1.30 nos testes locais.
+
 ## App de campo — como funciona
 - Tudo é salvo primeiro no aparelho (IndexedDB via idb-keyval) e enviado ao Supabase quando há sinal
   (a cada 1 min ou botão "Enviar agora"). Ids gerados no celular (uuid) → upsert idempotente.

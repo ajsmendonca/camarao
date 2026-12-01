@@ -333,3 +333,24 @@ function juntaFinanceiro(enc, fin) {
       faturamento: n(f.faturamento), custo: n(f.custo), resultado: n(f.resultado), clientes: f.clientes || null, origem_fin: f.origem || null }
   })
 }
+
+// ---------- NF-e: o app chama o servidor (api/nfe.js no Vercel) com o login; quem fala com a SEFAZ é o servidor ----------
+export async function nfe(acao, dados = {}) {
+  if (MODO_DEMO) throw new Error('Na demonstração não há emissão de nota fiscal.')
+  if (!navigator.onLine) throw new Error('Sem internet: a nota fiscal precisa de sinal.')
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  if (!token) throw new Error('Faça login de novo.')
+  const r = await fetch('/api/nfe', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ acao, ...dados }) })
+  let j = {}
+  try { j = await r.json() } catch { /* resposta sem corpo */ }
+  if (!r.ok) throw new Error(j.erro || `Erro ${r.status} no servidor de notas`)
+  return j
+}
+// baixa um arquivo (DANFE em PDF ou XML) no navegador
+export function baixarArquivo(nome, conteudo, tipo) {
+  const blob = conteudo instanceof Blob ? conteudo : new Blob([conteudo], { type: tipo })
+  const url = window.URL.createObjectURL(blob)
+  const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => window.URL.revokeObjectURL(url), 5000)
+}

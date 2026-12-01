@@ -1,0 +1,265 @@
+// Servidor de NF-e (função do Vercel, região São Paulo). O app chama POST /api/nfe com o token do login (Supabase) e
+// { acao, ... }. Só gestor e admin. O servidor age COM O LOGIN de quem chama (sem chave de serviço): o banco (RLS) só deixa
+// gestor/admin gravar notas e eventos, e só o admin o certificado. O único segredo do servidor é NFE_CHAVE, que decifra o certificado.
+import { createClient } from '@supabase/supabase-js'
+import { montaNFe, montaEvento, montaInutilizacao, NS, UF_COD, dataHoraBR } from './_nfe/xml.js'
+import { lerPfx, assinar, cifrar, decifrar } from './_nfe/certificado.js'
+import { chamar, campo, bloco } from './_nfe/sefaz.js'
+import { danfePdf } from './_nfe/danfe.js'
+
+export const config = { maxDuration: 60 }
+
+const so = (s) => String(s ?? '').replace(/\D/g, '')
+const erro = (msg, status = 400) => Object.assign(new Error(msg), { status })
+let _fake = null
+export const _testeDb = (fake) => { _fake = fake }   // só para os testes locais
+// cliente do Supabase com o token de quem chamou (cada chamada tem o seu)
+const clienteDo = (token) => _fake || createClient(process.env.VITE_SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY,
+  { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } } })
+const ok = ({ data, error }) => { if (error) throw erro(error.message, 500); return data }
+const idLote = () => String(Date.now()).slice(-15)
+
+async function lerConfig(db) {
+  return ok(await db.from('nfe_config').select('*').eq('id', 1).single())
+}
+async function lerCertificado(db) {
+  const c = ok(await db.from('nfe_certificado').select('*').eq('id', 1).maybeSingle())
+  if (!c) throw erro('Nenhum certificado digital cadastrado. Envie o certificado A1 em Configurações › Nota fiscal.')
+  if (new Date(c.valido_ate) < new Date()) throw erro('O certificado digital venceu em ' + new Date(c.valido_ate).toLocaleDateString('pt-BR') + '. Envie o novo.')
+  return lerPfx(decifrar(c.pfx_cifrado), decifrar(c.senha_cifrada).toString('utf8'))
+}
+const semXml = (n) => { if (!n) return n; const { xml, ...resto } = n; return { ...resto, tem_xml: !!xml } }
+
+// ---------------- ações ----------------
+const ACOES = {
+  async info(b, u) {
+    const cfg = await lerConfig(u.db)
+    const c = ok(await u.db.from('nfe_certificado').select('titular, cnpj, valido_de, valido_ate, enviado_por, enviado_em').eq('id', 1).maybeSingle())
+    return { config: cfg, certificado: c, servidor: { chave: !!process.env.NFE_CHAVE, regiao: process.env.VERCEL_REGION || null } }
+  },
+
+  // certificado A1: só o admin envia. Confere senha, CNPJ e validade; guarda cifrado.
+  async certificado(b, u) {
+    if (u.perfil !== 'admin') throw erro('Só o administrador cadastra o certificado digital', 403)
+    if (!b.pfx_base64 || !b.senha) throw erro('Envie o arquivo .pfx e a senha')
+    const pfx = Buffer.from(b.pfx_base64, 'base64')
+    let c
+    try { c = lerPfx(pfx, b.senha) } catch (e) { throw erro(e.message) }
+    const cfg = await lerConfig(u.db)
+    if (c.cnpj && so(cfg.emitente?.cnpj) && c.cnpj !== so(cfg.emitente.cnpj)) throw erro(`O certificado é do CNPJ ${c.cnpj}, diferente do emitente (${cfg.emitente.cnpj})`)
+    if (c.validoAte < new Date()) throw erro('Este certificado já venceu')
+    ok(await u.db.from('nfe_certificado').upsert({ id: 1, pfx_cifrado: cifrar(pfx), senha_cifrada: cifrar(b.senha), titular: c.titular, cnpj: c.cnpj,
+      valido_de: c.validoDe.toISOString(), valido_ate: c.validoAte.toISOString(), enviado_por: u.nome, enviado_em: new Date().toISOString() }))
+    return { titular: c.titular, cnpj: c.cnpj, valido_ate: c.validoAte }
+  },
+
+  async status(b, u) {
+    const cfg = await lerConfig(u.db)
+    const amb = Number(b.ambiente || cfg.ambiente)
+    const cert = await lerCertificado(u.db)
+    const t0 = Date.now()
+    const r = await chamar('status', amb, `<consStatServ xmlns="${NS}" versao="4.00"><tpAmb>${amb}</tpAmb><cUF>${UF_COD[cfg.emitente.uf]}</cUF><xServ>STATUS</xServ></consStatServ>`, cert)
+    return { ambiente: amb, cStat: campo(r, 'cStat'), motivo: campo(r, 'xMotivo'), tempo_ms: Date.now() - t0 }
+  },
+
+  // emite (ou reenvia uma rejeitada com o mesmo número)
+  async emitir(b, u) {
+    const cfg = await lerConfig(u.db)
+    const amb = Number(cfg.ambiente)
+    const cert = await lerCertificado(u.db)
+    if (!b.cliente_id) throw erro('Escolha o cliente')
+    const cli = ok(await u.db.from('clientes').select('*').eq('id', b.cliente_id).single())
+    const destinatario = { nome: cli.nome, documento: cli.documento, ie: cli.ie, ind_ie: cli.ind_ie, logradouro: cli.logradouro, numero: cli.numero,
+      complemento: cli.complemento, bairro: cli.bairro, cep: cli.cep, cod_municipio: cli.cod_municipio, municipio: cli.cidade, uf: cli.uf,
+      email: cli.email, fone: cli.telefone }
+    const faltam = [['documento', 'CPF/CNPJ'], ['logradouro', 'endereço'], ['bairro', 'bairro'], ['cep', 'CEP'],
+      ['municipio', 'município'], ['uf', 'UF']].filter(([k]) => !so(destinatario[k]) && !String(destinatario[k] || '').trim()).map(([, n]) => n)
+    if (so(destinatario.cod_municipio).length !== 7) faltam.push('código IBGE do município (7 dígitos)')
+    if (Number(destinatario.ind_ie) === 1 && !so(destinatario.ie)) faltam.push('inscrição estadual')
+    if (faltam.length) throw erro(`Complete o cadastro fiscal de ${cli.nome}: ${[...new Set(faltam)].join(', ')}`)
+
+    const codigos = [...new Set((b.itens || []).map((i) => i.codigo))]
+    const prods = ok(await u.db.from('produtos_fiscais').select('*').in('codigo', codigos))
+    const interna = destinatario.uf === cfg.emitente.uf
+    const itens = (b.itens || []).map((i) => {
+      const p = prods.find((x) => x.codigo === i.codigo)
+      if (!p) throw erro(`Produto ${i.codigo} não cadastrado`)
+      return { codigo: p.codigo, descricao: i.descricao || p.descricao, ncm: p.ncm, unidade: p.unidade, cfop: interna ? p.cfop_interna : p.cfop_interestadual,
+        quantidade: Number(i.quantidade), valor_unit: Number(i.valor_unit), orig: p.orig, cst_icms: p.cst_icms,
+        aliq_icms: Number(interna ? p.aliq_icms : p.aliq_icms_inter), pis_cst: p.pis_cst, pis_aliq: Number(p.pis_aliq), cofins_cst: p.cofins_cst, cofins_aliq: Number(p.cofins_aliq) }
+    })
+
+    // número: reenvio de rejeitada usa o mesmo; senão reserva o próximo
+    let serie, numero, existente = null
+    if (b.reenviar_id) {
+      existente = ok(await u.db.from('notas_fiscais').select('*').eq('id', b.reenviar_id).single())
+      if (existente.status !== 'rejeitada' || existente.ambiente !== amb) throw erro('Só dá para reenviar uma nota rejeitada do mesmo ambiente')
+      ;({ serie, numero } = existente)
+    } else {
+      const r = ok(await u.db.rpc('nfe_reserva_numero', { p_ambiente: amb }))
+      ;({ serie, numero } = Array.isArray(r) ? r[0] : r)
+    }
+
+    const n = montaNFe({ ambiente: amb, serie, numero, emitente: cfg.emitente, destinatario, itens, padroes: cfg.padroes,
+      pagamento: b.pagamento, transporte: b.transporte, info_complementar: b.info_complementar ?? cfg.padroes?.info_complementar,
+      resp_tecnico: cfg.resp_tecnico })
+    const assinada = assinar(n.xml, 'infNFe', cert)
+    const linha = { ambiente: amb, serie, numero, chave: n.chave, status: 'processando', cliente_id: cli.id, despesca_id: b.despesca_id || null,
+      previsao_id: b.previsao_id || null, destinatario, itens, valor_total: n.totais.vNF, valor_icms: n.totais.vICMS, pagamento: b.pagamento || null,
+      transporte: b.transporte || null, info_complementar: b.info_complementar || null, emitida_em: new Date().toISOString(), xml: assinada,
+      cstat: null, motivo: null, lancado_por: u.nome, atualizado_em: new Date().toISOString() }
+    const nota = existente
+      ? ok(await u.db.from('notas_fiscais').update(linha).eq('id', existente.id).select().single())
+      : ok(await u.db.from('notas_fiscais').insert(linha).select().single())
+
+    let r
+    try {
+      r = await chamar('autorizacao', amb, `<enviNFe xmlns="${NS}" versao="4.00"><idLote>${idLote()}</idLote><indSinc>1</indSinc>${assinada.replace(/^<\?xml[^>]*\?>/, '')}</enviNFe>`, cert)
+    } catch (e) {
+      ok(await u.db.from('notas_fiscais').update({ motivo: 'Sem resposta da SEFAZ: ' + e.message + ' — use "Consultar" para saber se foi autorizada.' }).eq('id', nota.id))
+      throw erro(`A nota nº ${numero} foi enviada mas a SEFAZ não respondeu (${e.message}). Use "Consultar" daqui a pouco.`, 502)
+    }
+    let prot = bloco(r, 'protNFe')
+    if (!prot && campo(r, 'cStat') === '103') {   // lote recebido: consulta o recibo
+      const nRec = campo(r, 'nRec')
+      for (let i = 0; i < 5 && !prot; i++) {
+        await new Promise((ok_) => setTimeout(ok_, 2000))
+        const rr = await chamar('retorno', amb, `<consReciNFe xmlns="${NS}" versao="4.00"><tpAmb>${amb}</tpAmb><nRec>${nRec}</nRec></consReciNFe>`, cert)
+        prot = bloco(rr, 'protNFe')
+        if (!prot && campo(rr, 'cStat') !== '105') { r = rr; break }
+      }
+    }
+    return semXml(await registraRetorno(u, nota, assinada, prot, r))
+  },
+
+  // consulta a situação na SEFAZ pela chave (nota "processando" ou para conferir)
+  async consultar(b, u) {
+    const nota = ok(await u.db.from('notas_fiscais').select('*').eq('id', b.nota_id).single())
+    const cert = await lerCertificado(u.db)
+    const r = await chamar('consulta', nota.ambiente, `<consSitNFe xmlns="${NS}" versao="4.00"><tpAmb>${nota.ambiente}</tpAmb><xServ>CONSULTAR</xServ><chNFe>${nota.chave}</chNFe></consSitNFe>`, cert)
+    const c = campo(r, 'cStat')
+    if (c === '101' || c === '151') {
+      ok(await u.db.from('notas_fiscais').update({ status: 'cancelada', cstat: c, motivo: campo(r, 'xMotivo'), atualizado_em: new Date().toISOString() }).eq('id', nota.id))
+      return { status: 'cancelada', cStat: c, motivo: campo(r, 'xMotivo') }
+    }
+    const prot = bloco(r, 'protNFe')
+    if (prot) return semXml(await registraRetorno(u, nota, nota.xml.replace(/<nfeProc[^>]*>|<\/nfeProc>|<protNFe[\s\S]*<\/protNFe>/g, ''), prot, r))
+    if (c === '217') {   // não consta na base da SEFAZ: não foi recebida
+      ok(await u.db.from('notas_fiscais').update({ status: 'rejeitada', cstat: c, motivo: 'Não chegou à SEFAZ: ' + campo(r, 'xMotivo'), atualizado_em: new Date().toISOString() }).eq('id', nota.id))
+    }
+    return { status: c === '217' ? 'rejeitada' : nota.status, cStat: c, motivo: campo(r, 'xMotivo') }
+  },
+
+  async cancelar(b, u) {
+    const nota = ok(await u.db.from('notas_fiscais').select('*').eq('id', b.nota_id).single())
+    if (nota.status !== 'autorizada') throw erro('Só nota autorizada pode ser cancelada')
+    const just = String(b.justificativa || '').trim()
+    if (just.length < 15 || just.length > 255) throw erro('A justificativa precisa ter de 15 a 255 caracteres')
+    return registraEvento(u, nota, 'cancelamento', just)
+  },
+
+  async cce(b, u) {
+    const nota = ok(await u.db.from('notas_fiscais').select('*').eq('id', b.nota_id).single())
+    if (nota.status !== 'autorizada') throw erro('Carta de correção só em nota autorizada')
+    const txt = String(b.texto || '').trim()
+    if (txt.length < 15 || txt.length > 1000) throw erro('A correção precisa ter de 15 a 1000 caracteres')
+    return registraEvento(u, nota, 'cce', txt)
+  },
+
+  // inutiliza a numeração de uma nota rejeitada que não vai ser reenviada (ou uma faixa de números)
+  async inutilizar(b, u) {
+    const cfg = await lerConfig(u.db)
+    const cert = await lerCertificado(u.db)
+    let amb = Number(cfg.ambiente), serie = cfg.serie, ini = Number(b.inicio), fim = Number(b.fim || b.inicio), nota = null
+    if (b.nota_id) {
+      nota = ok(await u.db.from('notas_fiscais').select('*').eq('id', b.nota_id).single())
+      if (nota.status !== 'rejeitada') throw erro('Só número de nota rejeitada pode ser inutilizado')
+      ;({ ambiente: amb, serie } = nota); ini = fim = nota.numero
+    }
+    const just = String(b.justificativa || '').trim()
+    if (just.length < 15) throw erro('A justificativa precisa ter pelo menos 15 caracteres')
+    if (!(ini > 0) || fim < ini) throw erro('Faixa de números inválida')
+    const { xml } = montaInutilizacao({ ambiente: amb, cUF: UF_COD[cfg.emitente.uf], cnpj: cfg.emitente.cnpj, serie, ini, fim, justificativa: just })
+    const assinada = assinar(xml, 'infInut', cert)
+    const r = await chamar('inutilizacao', amb, assinada, cert)
+    const c = campo(r, 'cStat')
+    ok(await u.db.from('nfe_eventos').insert({ nota_id: nota?.id || null, tipo: 'inutilizacao', texto: just, ambiente: amb, serie, numero_ini: ini, numero_fim: fim,
+      xml: c === '102' ? `<procInutNFe xmlns="${NS}" versao="4.00">${assinada}${bloco(r, 'retInutNFe') || ''}</procInutNFe>` : null,
+      protocolo: campo(r, 'nProt'), cstat: c, motivo: campo(r, 'xMotivo'), lancado_por: u.nome }))
+    if (c !== '102') throw erro(`SEFAZ não inutilizou (${c}): ${campo(r, 'xMotivo')}`)
+    if (nota) ok(await u.db.from('notas_fiscais').update({ status: 'inutilizada', motivo: 'Número inutilizado: ' + just, atualizado_em: new Date().toISOString() }).eq('id', nota.id))
+    return { cStat: c, motivo: campo(r, 'xMotivo'), protocolo: campo(r, 'nProt') }
+  },
+
+  async xml(b, u) {
+    const nota = ok(await u.db.from('notas_fiscais').select('chave, xml, status').eq('id', b.nota_id).single())
+    return { nome: `${nota.chave}-nfe.xml`, xml: (nota.xml.startsWith('<?xml') ? '' : '<?xml version="1.0" encoding="UTF-8"?>') + nota.xml }
+  },
+
+  async danfe(b, u) {
+    const nota = ok(await u.db.from('notas_fiscais').select('*').eq('id', b.nota_id).single())
+    const cfg = await lerConfig(u.db)
+    const pdf = await danfePdf(nota, cfg)
+    return { nome: `DANFE-${nota.serie}-${nota.numero}.pdf`, pdf_base64: pdf.toString('base64') }
+  },
+}
+
+// grava o resultado da autorização
+async function registraRetorno(u, nota, assinada, prot, r) {
+  const c = campo(prot || r, 'cStat'), motivo = campo(prot || r, 'xMotivo')
+  const agora = new Date().toISOString()
+  let upd
+  if (prot && ['100', '150'].includes(c)) {
+    upd = { status: 'autorizada', cstat: c, motivo, protocolo: campo(prot, 'nProt'), autorizada_em: campo(prot, 'dhRecbto') || agora,
+      xml: `<nfeProc xmlns="${NS}" versao="4.00">${assinada.replace(/^<\?xml[^>]*\?>/, '')}${prot}</nfeProc>` }
+  } else if (prot && ['110', '301', '302', '303'].includes(c)) {
+    upd = { status: 'denegada', cstat: c, motivo, protocolo: campo(prot, 'nProt'), xml: `<nfeProc xmlns="${NS}" versao="4.00">${assinada}${prot}</nfeProc>` }
+  } else {
+    upd = { status: 'rejeitada', cstat: c, motivo: motivo || 'Sem motivo informado pela SEFAZ' }
+  }
+  return ok(await u.db.from('notas_fiscais').update({ ...upd, atualizado_em: agora }).eq('id', nota.id).select().single())
+}
+
+async function registraEvento(u, nota, tipo, texto) {
+  const cfg = await lerConfig(u.db)
+  const cert = await lerCertificado(u.db)
+  let seq = 1
+  if (tipo === 'cce') {
+    const ant = ok(await u.db.from('nfe_eventos').select('seq').eq('nota_id', nota.id).eq('tipo', 'cce').eq('cstat', '135'))
+    seq = ant.reduce((m, e) => Math.max(m, e.seq), 0) + 1
+    if (seq > 20) throw erro('Limite de 20 cartas de correção por nota')
+  }
+  const { xml } = montaEvento({ ambiente: nota.ambiente, cnpj: cfg.emitente.cnpj, chave: nota.chave, tipo, seq, nProt: nota.protocolo, texto, dhEvento: dataHoraBR() })
+  const assinado = assinar(xml, 'infEvento', cert)
+  const r = await chamar('evento', nota.ambiente, `<envEvento xmlns="${NS}" versao="1.00"><idLote>${idLote()}</idLote>${assinado}</envEvento>`, cert)
+  const ret = bloco(r, 'retEvento') || r
+  const c = campo(ret, 'cStat'), motivo = campo(ret, 'xMotivo')
+  const valido = ['135', '136', '155'].includes(c)
+  ok(await u.db.from('nfe_eventos').insert({ nota_id: nota.id, tipo, seq, texto, ambiente: nota.ambiente, serie: nota.serie, numero_ini: nota.numero,
+    numero_fim: nota.numero, xml: valido ? `<procEventoNFe xmlns="${NS}" versao="1.00">${assinado}${ret}</procEventoNFe>` : null,
+    protocolo: campo(ret, 'nProt'), cstat: c, motivo, lancado_por: u.nome }))
+  if (!valido) throw erro(`SEFAZ não registrou o evento (${c}): ${motivo}`)
+  if (tipo === 'cancelamento') ok(await u.db.from('notas_fiscais').update({ status: 'cancelada', motivo: 'Cancelada: ' + texto, atualizado_em: new Date().toISOString() }).eq('id', nota.id))
+  return { cStat: c, motivo, protocolo: campo(ret, 'nProt'), seq }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST' })
+  try {
+    const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')
+    if (!token) throw erro('Faça login', 401)
+    const dbu = clienteDo(token)
+    const { data: du, error: eu } = await dbu.auth.getUser(token)
+    if (eu || !du?.user) throw erro('Sessão expirada: entre de novo', 401)
+    const p = ok(await dbu.from('perfis').select('nome, perfil').eq('user_id', du.user.id).maybeSingle())
+    if (!['gestor', 'admin'].includes(p?.perfil)) throw erro('Só gestor ou administrador emite nota fiscal', 403)
+    const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
+    const acao = ACOES[b.acao]
+    if (!acao) throw erro('Ação desconhecida')
+    const r = await acao(b, { ...p, uid: du.user.id, db: dbu })
+    res.status(200).json(r ?? {})
+  } catch (e) {
+    console.error('[nfe]', e.status || 500, e.message)
+    res.status(e.status && e.status < 600 ? e.status : 500).json({ erro: e.message || String(e) })
+  }
+}

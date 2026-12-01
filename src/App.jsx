@@ -7,6 +7,7 @@ import {
 import Painel from './Painel'
 import Registros from './Registros'
 import Cadastros from './Cadastros'
+import NotasFiscais, { ConfigFiscal } from './NotasFiscais'
 import { PaginaRacao, PaginaBiometria, PaginaAgua, PaginaOcorrencias, PaginaInsumos, LogAlteracoes } from './Acompanhamento'
 import { Escritorio, MENU, SoOnline, PaginaCiclos, PlanoTabela, PaginaEstoque, PaginaFinanceiro, PaginaConfig, AjusteSobrevivencia } from './Escritorio'
 
@@ -354,6 +355,7 @@ export default function App() {
             <TelaDespesca viveiros={viveiros} clientes={clientes} previsoes={previsoes} onSalvar={salvar} tabela={cad.config.preco_venda} /></section></div>}
           {pagina === 'estoque' && <PaginaEstoque produtos={produtos} viveiros={viveiros} online={online}>
             <TelaEstoque produtos={produtos} viveiros={viveiros} gestor semSaldo onSalvar={salvar} /></PaginaEstoque>}
+          {pagina === 'notas' && <NotasFiscais viveiros={viveiros} online={online} admin={admin} />}
           {pagina === 'financeiro' && <PaginaFinanceiro cad={cad} viveiros={viveiros} produtos={produtos} online={online} onAlterado={recarregaCad} />}
           {pagina === 'lancamentos' && <SoOnline online={online}><div className="painel"><section className="p-bloco e-form e-estreito">
             <Registros viveiros={viveiros} produtos={produtos} online={online} podeEditar={admin} onAlterado={recarregaCad} /></section>
@@ -361,6 +363,7 @@ export default function App() {
           {pagina === 'cadastros' && <SoOnline online={online}><div className="painel"><section className="p-bloco e-form e-estreito">
             <Cadastros online={online} onAlterado={recarregaCad} /></section></div></SoOnline>}
           {pagina === 'configuracoes' && <PaginaConfig cad={cad} racoes={racoes} online={online} onAlterado={recarregaCad}>
+            <ConfigFiscal online={online} admin={admin} />
             <div className="p-grade">
               {admin && !MODO_DEMO && <section className="p-bloco e-form"><h2>Equipe</h2><TelaEquipe online={online} /></section>}
               {!MODO_DEMO && <section className="p-bloco e-form"><h2>Minha senha</h2><TrocarSenha online={online} onFim={() => {}} /></section>}

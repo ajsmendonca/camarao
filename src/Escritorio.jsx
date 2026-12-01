@@ -32,6 +32,7 @@ export const MENU = [
   ['insumos', '🧪', 'Insumos'],
   ['estoque', '📦', 'Estoque', 'Gestão'],
   ['financeiro', '💰', 'Financeiro'],
+  ['notas', '🧾', 'Notas fiscais'],
   ['lancamentos', '📝', 'Lançamentos (corrigir)'],
   ['cadastros', '🤝', 'Cadastros'],
   ['configuracoes', '⚙️', 'Configurações'],

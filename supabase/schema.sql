@@ -853,3 +853,187 @@ alter table estimativas_sobrevivencia add constraint estimativas_sobrevivencia_p
 alter table estimativas_sobrevivencia add column if not exists criado_por uuid default auth.uid() references auth.users(id) on delete set null;
 drop trigger if exists auditoria_estimativas_sobrevivencia on estimativas_sobrevivencia;
 create trigger auditoria_estimativas_sobrevivencia after update or delete on estimativas_sobrevivencia for each row execute function registra_auditoria();
+
+-- =====================================================================
+-- NF-e de produto (01/12/2026; decidido pelo Antônio: emissão direta com a SEFAZ, dentro do sistema; série 3 a partir do nº 1).
+-- Sergipe autoriza pela SEFAZ Virtual do RS (SVRS). Quem fala com a SEFAZ é o servidor (Vercel, api/nfe.js) com o certificado A1;
+-- o app só chama o servidor. Notas, eventos e numeração só o servidor grava (service role); o gestor lê.
+create table if not exists nfe_config (
+  id              int primary key default 1 check (id = 1),
+  ambiente        smallint not null default 2 check (ambiente in (1, 2)),   -- 1 produção · 2 homologação (testes, sem valor fiscal)
+  serie           smallint not null default 3,
+  proximo_numero  integer not null default 1 check (proximo_numero > 0),           -- produção
+  proximo_numero_homolog integer not null default 1 check (proximo_numero_homolog > 0),
+  emitente        jsonb not null default '{}'::jsonb,   -- cnpj, ie, razao, logradouro, numero, complemento, bairro, cod_municipio, municipio, uf, cep, fone, crt
+  padroes         jsonb not null default '{}'::jsonb,   -- natureza, ind_pres, forma_pagamento, mod_frete, info_complementar
+  resp_tecnico    jsonb,                                -- cnpj, contato, email, fone (infRespTec)
+  atualizado_em   timestamptz not null default now()
+);
+insert into nfe_config(id, emitente, padroes) values (1,
+  '{"cnpj":"07330729000175","ie":"271115513","razao":"Barra Maricultura LTDA","logradouro":"Rod Airton Sena","numero":"S/N",
+    "complemento":"Fazenda Santo Antonio","bairro":"Zona Rural","cod_municipio":"2803203","municipio":"Itaporanga D''Ajuda","uf":"SE",
+    "cep":"49120000","fone":"","crt":3}',
+  '{"natureza":"VENDA","ind_pres":9,"forma_pagamento":"15","mod_frete":1,"info_complementar":""}')
+on conflict (id) do nothing;
+
+-- produtos que saem na nota (código, descrição e tributação; conferir com o contador)
+create table if not exists produtos_fiscais (
+  codigo          text primary key,
+  descricao       text not null,
+  ncm             text not null check (ncm ~ '^\d{8}$'),
+  unidade         text not null default 'kg',
+  cfop_interna    text not null default '5101',
+  cfop_interestadual text not null default '6101',
+  orig            smallint not null default 0,
+  cst_icms        text not null default '00',
+  aliq_icms       numeric(5,2) not null default 19,       -- dentro de Sergipe
+  aliq_icms_inter numeric(5,2) not null default 12,       -- para outros estados
+  pis_cst         text not null default '06',
+  pis_aliq        numeric(6,4) not null default 0,
+  cofins_cst      text not null default '06',
+  cofins_aliq     numeric(6,4) not null default 0,
+  ativo           boolean not null default true,
+  observacao      text
+);
+insert into produtos_fiscais(codigo, descricao, ncm, observacao) values
+  ('I0119', 'Camarão Médio in Natura com cabeça', '03061710', 'Como na NF 48 (série 2): NCM 03061710, CST 000, CFOP 5101, ICMS 19%. PIS/COFINS: confirmar CST com o contador.')
+on conflict (codigo) do nothing;
+
+-- dados fiscais do cliente (destinatário da nota)
+alter table clientes add column if not exists ie text;
+alter table clientes add column if not exists ind_ie smallint check (ind_ie in (1, 2, 9));   -- 1 contribuinte · 2 isento · 9 não contribuinte
+alter table clientes add column if not exists logradouro text;
+alter table clientes add column if not exists numero text;
+alter table clientes add column if not exists complemento text;
+alter table clientes add column if not exists bairro text;
+alter table clientes add column if not exists cep text;
+alter table clientes add column if not exists cod_municipio text;
+alter table clientes add column if not exists uf text;
+alter table clientes add column if not exists email text;
+
+create table if not exists notas_fiscais (
+  id              uuid primary key default gen_random_uuid(),
+  ambiente        smallint not null check (ambiente in (1, 2)),
+  serie           smallint not null,
+  numero          integer not null,
+  chave           text unique,
+  status          text not null default 'processando'
+                  check (status in ('processando','autorizada','rejeitada','cancelada','denegada','inutilizada')),
+  cliente_id      uuid references clientes(id),
+  despesca_id     uuid references despescas(id),
+  previsao_id     uuid references previsoes_despesca(id),
+  destinatario    jsonb not null,          -- cópia dos dados do cliente usados na nota
+  itens           jsonb not null,          -- [{codigo, descricao, ncm, cfop, unidade, quantidade, valor_unit, valor, aliq_icms, ...}]
+  valor_total     numeric(14,2) not null,
+  valor_icms      numeric(14,2) not null default 0,
+  pagamento       jsonb,
+  transporte      jsonb,
+  info_complementar text,
+  emitida_em      timestamptz,
+  xml             text,                    -- NF-e assinada; depois de autorizada, nfeProc (com o protocolo)
+  protocolo       text,
+  autorizada_em   timestamptz,
+  cstat           text,
+  motivo          text,
+  lancado_por     text,
+  criado_por      uuid default auth.uid() references auth.users(id) on delete set null,
+  criado_em       timestamptz not null default now(),
+  atualizado_em   timestamptz not null default now(),
+  unique (ambiente, serie, numero)
+);
+create index if not exists ix_nf_despesca on notas_fiscais(despesca_id);
+
+create table if not exists nfe_eventos (
+  id          uuid primary key default gen_random_uuid(),
+  nota_id     uuid references notas_fiscais(id),
+  tipo        text not null check (tipo in ('cancelamento','cce','inutilizacao')),
+  seq         smallint not null default 1,
+  texto       text,
+  ambiente    smallint,
+  serie       smallint,
+  numero_ini  integer,
+  numero_fim  integer,
+  xml         text,
+  protocolo   text,
+  cstat       text,
+  motivo      text,
+  lancado_por text,
+  criado_em   timestamptz not null default now()
+);
+
+-- certificado A1 cifrado (AES-256-GCM; a chave fica só no servidor do Vercel). Ninguém lê pelo app: RLS sem política.
+create table if not exists nfe_certificado (
+  id            int primary key default 1 check (id = 1),
+  pfx_cifrado   text not null,
+  senha_cifrada text not null,
+  titular       text,
+  cnpj          text,
+  valido_de     timestamptz,
+  valido_ate    timestamptz,
+  enviado_por   text,
+  enviado_em    timestamptz not null default now()
+);
+
+-- reserva o próximo número (só o servidor chama)
+create or replace function nfe_reserva_numero(p_ambiente smallint) returns table(serie smallint, numero integer)
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_ambiente = 1 then
+    return query update nfe_config set proximo_numero = proximo_numero + 1, atualizado_em = now() where id = 1
+      returning nfe_config.serie, nfe_config.proximo_numero - 1;
+  else
+    return query update nfe_config set proximo_numero_homolog = proximo_numero_homolog + 1, atualizado_em = now() where id = 1
+      returning nfe_config.serie, nfe_config.proximo_numero_homolog - 1;
+  end if;
+end $$;
+revoke all on function nfe_reserva_numero(smallint) from public, anon, authenticated;
+
+alter table nfe_config enable row level security;
+alter table produtos_fiscais enable row level security;
+alter table notas_fiscais enable row level security;
+alter table nfe_eventos enable row level security;
+alter table nfe_certificado enable row level security;
+drop policy if exists "nfe_config_ler" on nfe_config;
+create policy "nfe_config_ler" on nfe_config for select to authenticated using (eh_gestor());
+drop policy if exists "nfe_config_admin" on nfe_config;
+create policy "nfe_config_admin" on nfe_config for update to authenticated using (eh_admin()) with check (eh_admin());
+drop policy if exists "produtos_fiscais_ler" on produtos_fiscais;
+create policy "produtos_fiscais_ler" on produtos_fiscais for select to authenticated using (eh_gestor());
+drop policy if exists "produtos_fiscais_gestor" on produtos_fiscais;
+create policy "produtos_fiscais_gestor" on produtos_fiscais for all to authenticated using (eh_gestor()) with check (eh_gestor());
+drop policy if exists "notas_fiscais_ler" on notas_fiscais;
+create policy "notas_fiscais_ler" on notas_fiscais for select to authenticated using (eh_gestor());
+drop policy if exists "nfe_eventos_ler" on nfe_eventos;
+create policy "nfe_eventos_ler" on nfe_eventos for select to authenticated using (eh_gestor());
+
+drop trigger if exists auditoria_notas_fiscais on notas_fiscais;
+create trigger auditoria_notas_fiscais after update or delete on notas_fiscais for each row execute function registra_auditoria();
+drop trigger if exists auditoria_nfe_config on nfe_config;
+create trigger auditoria_nfe_config after update or delete on nfe_config for each row execute function registra_auditoria();
+
+-- O servidor de NF-e age com o login de quem emite (não usa a chave de serviço): gestor/admin gravam notas e eventos;
+-- só o admin cadastra o certificado (que é guardado cifrado — sem a chave do servidor o conteúdo não serve para nada).
+drop policy if exists "notas_fiscais_gestor_ins" on notas_fiscais;
+create policy "notas_fiscais_gestor_ins" on notas_fiscais for insert to authenticated with check (eh_gestor());
+drop policy if exists "notas_fiscais_gestor_upd" on notas_fiscais;
+create policy "notas_fiscais_gestor_upd" on notas_fiscais for update to authenticated using (eh_gestor()) with check (eh_gestor());
+drop policy if exists "nfe_eventos_gestor_ins" on nfe_eventos;
+create policy "nfe_eventos_gestor_ins" on nfe_eventos for insert to authenticated with check (eh_gestor());
+drop policy if exists "nfe_certificado_ler" on nfe_certificado;
+create policy "nfe_certificado_ler" on nfe_certificado for select to authenticated using (eh_gestor());
+drop policy if exists "nfe_certificado_admin" on nfe_certificado;
+create policy "nfe_certificado_admin" on nfe_certificado for all to authenticated using (eh_admin()) with check (eh_admin());
+create or replace function nfe_reserva_numero(p_ambiente smallint) returns table(serie smallint, numero integer)
+language plpgsql security definer set search_path = public as $$
+begin
+  if not eh_gestor() then raise exception 'só gestor emite nota fiscal'; end if;
+  if p_ambiente = 1 then
+    return query update nfe_config set proximo_numero = proximo_numero + 1, atualizado_em = now() where id = 1
+      returning nfe_config.serie, nfe_config.proximo_numero - 1;
+  else
+    return query update nfe_config set proximo_numero_homolog = proximo_numero_homolog + 1, atualizado_em = now() where id = 1
+      returning nfe_config.serie, nfe_config.proximo_numero_homolog - 1;
+  end if;
+end $$;
+revoke all on function nfe_reserva_numero(smallint) from public, anon;
+grant execute on function nfe_reserva_numero(smallint) to authenticated;
