@@ -436,7 +436,9 @@ function EmitenteForm({ cfg, admin, onAlterado }) {
   const salvar = async () => {
     if (amb === 1 && cfg.ambiente !== 1 && !confProd) return setConfProd(true)
     setMsg(null)
-    const { error } = await supabase.from('nfe_config').update({ emitente: { ...e, crt: Number(e.crt || 3) }, padroes: { ...p, ind_pres: Number(p.ind_pres ?? 9), mod_frete: Number(p.mod_frete ?? 1) },
+    const pad = { ...p, ind_pres: Number(p.ind_pres ?? 0), mod_frete: Number(p.mod_frete ?? 1), ibscbs: p.ibscbs !== false && p.ibscbs !== 'false' }
+    for (const k of ['p_ibs_uf', 'p_ibs_mun', 'p_cbs']) { const n = num(String(p[k] ?? '0')); if (Number.isNaN(n) || n < 0) return setMsg({ ok: false, texto: 'Alíquota de IBS/CBS inválida' }); pad[k] = n ?? 0 }
+    const { error } = await supabase.from('nfe_config').update({ emitente: { ...e, crt: Number(e.crt || 3) }, padroes: pad,
       resp_tecnico: rt.cnpj ? rt : null, ambiente: amb, serie: Number(serie), proximo_numero: Number(prox), atualizado_em: new Date().toISOString() }).eq('id', 1)
     if (error) return setMsg({ ok: false, texto: 'Não foi possível salvar: ' + error.message })
     setConfProd(false); setMsg({ ok: true, texto: 'Configuração salva.' }); onAlterado()
@@ -466,12 +468,19 @@ function EmitenteForm({ cfg, admin, onAlterado }) {
         {campo('Informações complementares padrão', p, setP, 'info_complementar', { largo: true })}
       </div>
       <div className="nf-grade">
+        <label className="nf-campo"><span>Reforma tributária (IBS/CBS)</span><select value={p.ibscbs === false || p.ibscbs === 'false' ? 'false' : 'true'} onChange={set(setP, 'ibscbs')} disabled={!admin}>
+          <option value="true">Informar na nota (como a NF 48)</option><option value="false">Não informar</option></select></label>
+        <label className="nf-campo"><span>IBS estadual %</span><input value={txt(p.p_ibs_uf ?? 0.1)} onChange={set(setP, 'p_ibs_uf')} disabled={!admin} /></label>
+        <label className="nf-campo"><span>IBS municipal %</span><input value={txt(p.p_ibs_mun ?? 0)} onChange={set(setP, 'p_ibs_mun')} disabled={!admin} /></label>
+        <label className="nf-campo"><span>CBS %</span><input value={txt(p.p_cbs ?? 0.9)} onChange={set(setP, 'p_cbs')} disabled={!admin} /></label>
+      </div>
+      <div className="nf-grade">
         {campo('Responsável técnico: CNPJ', rt, setRt, 'cnpj')}{campo('Contato', rt, setRt, 'contato')}{campo('E-mail', rt, setRt, 'email')}{campo('Telefone', rt, setRt, 'fone')}
       </div>
       {confProd && <p className="p-msg ruim">Atenção: em PRODUÇÃO as notas valem como documento fiscal e usam a série {serie} a partir do nº {prox}. Toque de novo em Salvar para confirmar.</p>}
       {admin && <div className="e-acoes"><button className="e-primario" onClick={salvar}>{confProd ? 'Confirmar e salvar' : 'Salvar'}</button></div>}
       {msg && <p className={`p-msg ${msg.ok ? '' : 'ruim'}`}>{msg.texto}</p>}
-      <p className="p-nota">Os testes (homologação) têm numeração própria e não gastam os números de produção. Responsável técnico: o sistema é da própria empresa — preencha se a SEFAZ exigir.</p>
+      <p className="p-nota">IBS/CBS: em 2026 as alíquotas são de teste (0,1% + 0,9%) e não somam no total da nota; mudam até 2033 — o contador avisa. Os testes (homologação) têm numeração própria e não gastam os números de produção. Responsável técnico: o sistema é da própria empresa — preencha se a SEFAZ exigir.</p>
     </div>
   )
 }
@@ -493,7 +502,8 @@ function ProdutosFiscais({ prods, onAlterado }) {
     setEd({}); setMsg({ ok: true, texto: 'Produtos salvos.' }); onAlterado()
   }
   const cols = [['descricao', 'Descrição', 'e-txt nf-desc'], ['ncm', 'NCM', 'nf-ncm'], ['unidade', 'Unid.'], ['cfop_interna', 'CFOP SE'], ['cfop_interestadual', 'CFOP outros estados'],
-    ['aliq_icms', 'ICMS SE %'], ['aliq_icms_inter', 'ICMS outros %'], ['pis_cst', 'CST PIS'], ['cofins_cst', 'CST COFINS']]
+    ['aliq_icms', 'ICMS SE %'], ['aliq_icms_inter', 'ICMS outros %'], ['pis_cst', 'CST PIS'], ['cofins_cst', 'CST COFINS'],
+    ['cst_ibscbs', 'CST IBS/CBS'], ['cclass_trib', 'Classif. trib.']]
   return (
     <div className="nf-bloco">
       <b>Produtos da nota (tributação — conferir com o contador)</b>

@@ -56,10 +56,19 @@ const ACOES = {
   async status(b, u) {
     const cfg = await lerConfig(u.db)
     const amb = Number(b.ambiente || cfg.ambiente)
-    const cert = await lerCertificado(u.db)
     const t0 = Date.now()
-    const r = await chamar('status', amb, `<consStatServ xmlns="${NS}" versao="4.00"><tpAmb>${amb}</tpAmb><cUF>${UF_COD[cfg.emitente.uf]}</cUF><xServ>STATUS</xServ></consStatServ>`, cert)
-    return { ambiente: amb, cStat: campo(r, 'cStat'), motivo: campo(r, 'xMotivo'), tempo_ms: Date.now() - t0 }
+    let res
+    try {
+      const cert = await lerCertificado(u.db)
+      const r = await chamar('status', amb, `<consStatServ xmlns="${NS}" versao="4.00"><tpAmb>${amb}</tpAmb><cUF>${UF_COD[cfg.emitente.uf]}</cUF><xServ>STATUS</xServ></consStatServ>`, cert)
+      res = { ambiente: amb, cStat: campo(r, 'cStat'), motivo: campo(r, 'xMotivo'), tempo_ms: Date.now() - t0 }
+    } catch (e) {
+      res = { ambiente: amb, erro: e.message, tempo_ms: Date.now() - t0 }
+    }
+    // guarda o resultado (só o admin tem permissão; para o gestor, segue sem guardar)
+    await u.db.from('nfe_config').update({ ultimo_teste: { ...res, quando: new Date().toISOString(), por: u.nome } }).eq('id', 1)
+    if (res.erro) throw erro(res.erro, 502)
+    return res
   },
 
   // emite (ou reenvia uma rejeitada com o mesmo número)
@@ -86,7 +95,8 @@ const ACOES = {
       if (!p) throw erro(`Produto ${i.codigo} não cadastrado`)
       return { codigo: p.codigo, descricao: i.descricao || p.descricao, ncm: p.ncm, unidade: p.unidade, cfop: interna ? p.cfop_interna : p.cfop_interestadual,
         quantidade: Number(i.quantidade), valor_unit: Number(i.valor_unit), orig: p.orig, cst_icms: p.cst_icms,
-        aliq_icms: Number(interna ? p.aliq_icms : p.aliq_icms_inter), pis_cst: p.pis_cst, pis_aliq: Number(p.pis_aliq), cofins_cst: p.cofins_cst, cofins_aliq: Number(p.cofins_aliq) }
+        aliq_icms: Number(interna ? p.aliq_icms : p.aliq_icms_inter), pis_cst: p.pis_cst, pis_aliq: Number(p.pis_aliq), cofins_cst: p.cofins_cst, cofins_aliq: Number(p.cofins_aliq),
+        cst_ibscbs: p.cst_ibscbs, cclass_trib: p.cclass_trib }
     })
 
     // número: reenvio de rejeitada usa o mesmo; senão reserva o próximo
@@ -102,7 +112,8 @@ const ACOES = {
 
     const n = montaNFe({ ambiente: amb, serie, numero, emitente: cfg.emitente, destinatario, itens, padroes: cfg.padroes,
       pagamento: b.pagamento, transporte: b.transporte, info_complementar: b.info_complementar ?? cfg.padroes?.info_complementar,
-      resp_tecnico: cfg.resp_tecnico })
+      resp_tecnico: cfg.resp_tecnico,
+      reforma: cfg.padroes?.ibscbs === false ? null : { pIBSUF: Number(cfg.padroes?.p_ibs_uf ?? 0.1), pIBSMun: Number(cfg.padroes?.p_ibs_mun ?? 0), pCBS: Number(cfg.padroes?.p_cbs ?? 0.9) } })
     const assinada = assinar(n.xml, 'infNFe', cert)
     const linha = { ambiente: amb, serie, numero, chave: n.chave, status: 'processando', cliente_id: cli.id, despesca_id: b.despesca_id || null,
       previsao_id: b.previsao_id || null, destinatario, itens, valor_total: n.totais.vNF, valor_icms: n.totais.vICMS, pagamento: b.pagamento || null,

@@ -1037,3 +1037,15 @@ begin
 end $$;
 revoke all on function nfe_reserva_numero(smallint) from public, anon;
 grant execute on function nfe_reserva_numero(smallint) to authenticated;
+
+-- Reforma tributária (IBS/CBS) e ajustes pelo XML da NF 48 (01/12/2026): PIS/COFINS CST 01 com alíquota zero; IBS/CBS CST 000,
+-- cClassTrib 000001, alíquotas de teste de 2026 (IBS UF 0,1%, IBS município 0%, CBS 0,9%) em nfe_config.padroes; pagamento 01; indPres 0.
+alter table produtos_fiscais add column if not exists cst_ibscbs text not null default '000';
+alter table produtos_fiscais add column if not exists cclass_trib text not null default '000001';
+update produtos_fiscais set pis_cst = '01', cofins_cst = '01',
+  observacao = 'Como na NF 48 (série 2, XML): NCM 03061710, CST ICMS 000, CFOP 5101, ICMS 19%, PIS/COFINS CST 01 alíquota zero, IBS/CBS CST 000 cClassTrib 000001.'
+  where codigo = 'I0119' and pis_cst = '06';
+update nfe_config set padroes = padroes || '{"forma_pagamento":"01","ind_pres":0,"ibscbs":true,"p_ibs_uf":0.1,"p_ibs_mun":0,"p_cbs":0.9}'::jsonb
+  where id = 1 and not (padroes ? 'ibscbs');
+-- resultado do último "Testar conexão com a SEFAZ" (para conferir de fora sem acesso ao log do Vercel)
+alter table nfe_config add column if not exists ultimo_teste jsonb;

@@ -1,4 +1,5 @@
-// Montagem do XML da NF-e 4.00 (modelo 55) — leiaute da NT 2025.002 (pacote PL_010 v1.30), sem o grupo IBS/CBS (opcional).
+// Montagem do XML da NF-e 4.00 (modelo 55) — leiaute da NT 2025.002 (pacote PL_010 v1.30), com o grupo IBS/CBS da reforma
+// tributária como na NF 48 emitida pela Focus NFe (CST 000, cClassTrib 000001, IBS UF 0,1% e CBS 0,9% — alíquotas de teste de 2026).
 // Só o que a Barra Maricultura usa: venda de produção própria, um ou mais itens, ICMS 00 (tributado integralmente),
 // PIS/COFINS por CST (alíquota ou não tributado), frete, volumes, pagamento e informações complementares.
 import crypto from 'node:crypto'
@@ -54,6 +55,7 @@ const endereco = (nome, e) => `<${nome}>` +
 function pisCofins(nome, cst, aliq, base) {
   const c = String(cst).padStart(2, '0')
   if (['01', '02'].includes(c)) {
+    if (!(Number(aliq) > 0)) base = 0   // alíquota zero: base zero (como na NF 48)
     const v = base * Number(aliq) / 100
     return { xml: `<${nome}><${nome}Aliq><CST>${c}</CST><vBC>${d2(base)}</vBC><p${nome}>${d4(aliq)}</p${nome}><v${nome}>${d2(v)}</v${nome}></${nome}Aliq></${nome}>`, valor: Math.round(v * 100) / 100 }
   }
@@ -83,7 +85,8 @@ export function montaNFe(dados) {
   const doc = so(de.documento)
   if (![11, 14].includes(doc.length)) throw new Error('CPF/CNPJ do destinatário inválido')
 
-  let vProd = 0, vBC = 0, vICMS = 0, vPIS = 0, vCOFINS = 0
+  let vProd = 0, vBC = 0, vICMS = 0, vPIS = 0, vCOFINS = 0, vIBSUF = 0, vIBSMun = 0, vCBS = 0
+  const rf = dados.reforma === undefined ? { pIBSUF: 0.1, pIBSMun: 0, pCBS: 0.9 } : dados.reforma   // null = não informa o grupo IBS/CBS
   const det = itens.map((it, i) => {
     const q = Number(it.quantidade), vu = Number(it.valor_unit)
     if (!(q > 0) || !(vu > 0)) throw new Error(`Item ${i + 1}: quantidade e valor unitário precisam ser maiores que zero`)
@@ -97,6 +100,15 @@ export function montaNFe(dados) {
     const pis = pisCofins('PIS', it.pis_cst ?? '06', it.pis_aliq ?? 0, v)
     const cof = pisCofins('COFINS', it.cofins_cst ?? '06', it.cofins_aliq ?? 0, v)
     vPIS += pis.valor; vCOFINS += cof.valor
+    let ibscbs = ''
+    if (rf) {
+      const iu = Math.round(v * Number(rf.pIBSUF)) / 100, im = Math.round(v * Number(rf.pIBSMun)) / 100, cb = Math.round(v * Number(rf.pCBS)) / 100
+      vIBSUF += iu; vIBSMun += im; vCBS += cb
+      ibscbs = `<IBSCBS><CST>${String(it.cst_ibscbs || '000').padStart(3, '0')}</CST><cClassTrib>${String(it.cclass_trib || '000001').padStart(6, '0')}</cClassTrib>` +
+        `<gIBSCBS><vBC>${d2(v)}</vBC><gIBSUF><pIBSUF>${d4(rf.pIBSUF)}</pIBSUF><vIBSUF>${d2(iu)}</vIBSUF></gIBSUF>` +
+        `<gIBSMun><pIBSMun>${d4(rf.pIBSMun)}</pIBSMun><vIBSMun>${d2(im)}</vIBSMun></gIBSMun><vIBS>${d2(iu + im)}</vIBS>` +
+        `<gCBS><pCBS>${d4(rf.pCBS)}</pCBS><vCBS>${d2(cb)}</vCBS></gCBS></gIBSCBS></IBSCBS>`
+    }
     const un = esc(it.unidade || 'kg')
     return `<det nItem="${i + 1}"><prod>` +
       tag('cProd', esc(it.codigo)) + '<cEAN>SEM GTIN</cEAN>' + tag('xProd', esc(it.descricao)) + tag('NCM', so(it.ncm)) +
@@ -104,7 +116,7 @@ export function montaNFe(dados) {
       '<cEANTrib>SEM GTIN</cEANTrib>' + tag('uTrib', un) + tag('qTrib', d4(q)) + tag('vUnTrib', d4(vu)) + '<indTot>1</indTot>' +
       '</prod><imposto>' +
       `<ICMS><ICMS00><orig>${Number(it.orig ?? 0)}</orig><CST>00</CST><modBC>3</modBC><vBC>${d2(v)}</vBC><pICMS>${d4(aliq)}</pICMS><vICMS>${d2(icms)}</vICMS></ICMS00></ICMS>` +
-      pis.xml + cof.xml + '</imposto></det>'
+      pis.xml + cof.xml + ibscbs + '</imposto></det>'
   }).join('')
   vProd = Math.round(vProd * 100) / 100; vBC = Math.round(vBC * 100) / 100; vICMS = Math.round(vICMS * 100) / 100
   const vNF = vProd
@@ -126,7 +138,12 @@ export function montaNFe(dados) {
   const total = '<total><ICMSTot>' + tag('vBC', d2(vBC)) + tag('vICMS', d2(vICMS)) + '<vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP>' +
     '<vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet>' + tag('vProd', d2(vProd)) +
     '<vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>0.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol>' +
-    tag('vPIS', d2(vPIS)) + tag('vCOFINS', d2(vCOFINS)) + '<vOutro>0.00</vOutro>' + tag('vNF', d2(vNF)) + '</ICMSTot></total>'
+    tag('vPIS', d2(vPIS)) + tag('vCOFINS', d2(vCOFINS)) + '<vOutro>0.00</vOutro>' + tag('vNF', d2(vNF)) + '</ICMSTot>' +
+    (rf ? `<IBSCBSTot><vBCIBSCBS>${d2(vBC)}</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSUF>${d2(vIBSUF)}</vIBSUF></gIBSUF>` +
+      `<gIBSMun><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSMun>${d2(vIBSMun)}</vIBSMun></gIBSMun><vIBS>${d2(vIBSUF + vIBSMun)}</vIBS>` +
+      '<vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gIBS>' +
+      `<gCBS><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vCBS>${d2(vCBS)}</vCBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gCBS></IBSCBSTot>` : '') +
+    '</total>'
 
   const tr = dados.transporte || {}
   const vol = tr.volumes || tr.peso_bruto || tr.peso_liquido
@@ -148,7 +165,8 @@ export function montaNFe(dados) {
     : ''
 
   const xml = `<NFe xmlns="${NS}"><infNFe versao="4.00" Id="NFe${chave}">` + ide + emit + dest + det + total + transp + pag + infAdic + respTec + '</infNFe></NFe>'
-  return { xml, chave, cNF, dhEmi, totais: { vProd, vBC, vICMS, vPIS: Math.round(vPIS * 100) / 100, vCOFINS: Math.round(vCOFINS * 100) / 100, vNF } }
+  return { xml, chave, cNF, dhEmi, totais: { vProd, vBC, vICMS, vPIS: Math.round(vPIS * 100) / 100, vCOFINS: Math.round(vCOFINS * 100) / 100, vNF,
+    vIBS: Math.round((vIBSUF + vIBSMun) * 100) / 100, vCBS: Math.round(vCBS * 100) / 100 } }
 }
 
 // pedido de evento (cancelamento 110111 ou carta de correção 110110), sem assinatura
