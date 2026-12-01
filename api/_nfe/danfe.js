@@ -138,8 +138,8 @@ export async function danfePdf(nota, cfg) {
   const usado = cols.reduce((s, c) => s + c[1], 0)
   cols.push(['Alíq. ICMS', W - usado, 'right'])
   let x = M
-  for (const [r, w] of cols) { doc.lineWidth(0.6).rect(x, y, w, 14).stroke(); doc.font('Helvetica-Bold').fontSize(5.5).text(r.toUpperCase(), x + 1, y + 4, { width: w - 2, align: 'center', lineBreak: false }); x += w }
-  y += 14
+  for (const [r, w] of cols) { doc.lineWidth(0.6).rect(x, y, w, 18).stroke(); doc.font('Helvetica-Bold').fontSize(5.5).text(r.toUpperCase(), x + 1, y + 2.5, { width: w - 2, align: 'center', height: 16 }); x += w }
+  y += 18
   const yIni = y, hMax = 842 - M - 110 - yIni
   doc.lineWidth(0.6).rect(M, yIni, W, hMax).stroke()
   for (const it of itens) {
