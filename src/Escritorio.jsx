@@ -81,13 +81,40 @@ export function SoOnline({ online, children }) {
 // ---------- Viveiros e ciclos: quadro de todos os viveiros + formulário do escolhido ----------
 export function PaginaCiclos({ viveiros, sel, onSel, children }) {
   // em tela estreita o formulário fica embaixo da tabela: rola até ele ao escolher
-  useEffect(() => { if (sel && window.innerWidth < 1100) document.querySelector('.e-ciclo-form')?.scrollIntoView({ behavior: 'smooth' }) }, [sel])
+  const [irCusto, setIrCusto] = useState(false)
+  useEffect(() => {
+    if (!sel) return
+    if (irCusto) {   // "Custo da PL": rola até o quadro de custo do povoamento (aparece depois de carregar os dados)
+      let n = 0
+      const t = setInterval(() => {
+        const f = [...document.querySelectorAll('.e-ciclo-form legend')].find((l) => l.textContent.includes('Custo da pós-larva'))
+        if (f || ++n > 20) { clearInterval(t); f?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setIrCusto(false) }
+      }, 250)
+      return () => clearInterval(t)
+    }
+    if (window.innerWidth < 1100) document.querySelector('.e-ciclo-form')?.scrollIntoView({ behavior: 'smooth' })
+  }, [sel, irCusto])
+  // custo da PL de cada ciclo aberto: preço por milheiro e nota do Apresenta.me ligada ao povoamento
+  const [custoPL, setCustoPL] = useState({})
+  const ids = viveiros.filter((v) => v.ciclo).map((v) => v.ciclo.id).join(',')
+  useEffect(() => {
+    if (MODO_DEMO || !ids || !navigator.onLine) return
+    ;(async () => {
+      const { data } = await supabase.from('povoamentos').select('ciclo_id, pl_quantidade, preco_milheiro, apresentame_id').in('ciclo_id', ids.split(','))
+      const notas = [...new Set((data || []).map((p) => p.apresentame_id).filter(Boolean))]
+      const { data: fin } = notas.length ? await supabase.from('financeiro_lancamentos').select('apresentame_id, descricao').in('apresentame_id', notas) : { data: [] }
+      const desc = Object.fromEntries((fin || []).map((f) => [f.apresentame_id, f.descricao]))
+      const m = {}
+      for (const p of data || []) (m[p.ciclo_id] ||= []).push({ ...p, financeiro_lancamentos: { descricao: desc[p.apresentame_id] || '' } })
+      setCustoPL(m)
+    })()
+  }, [ids, sel])
   return (
     <div className="painel e-duas">
       <section className="p-bloco">
         <h2>Viveiros</h2>
         <div className="p-tabela"><table>
-          <thead><tr><th>Viveiro</th><th className="n">Área</th><th>Situação</th><th>Início</th><th>Povoamento</th><th className="n">Dias ciclo</th><th className="n">Dias cultivo</th><th className="n">PL</th><th className="n">PL/m²</th></tr></thead>
+          <thead><tr><th>Viveiro</th><th className="n">Área</th><th>Situação</th><th>Início</th><th>Povoamento</th><th className="n">Dias ciclo</th><th className="n">Dias cultivo</th><th className="n">PL</th><th className="n">PL/m²</th><th>Custo da PL</th></tr></thead>
           <tbody>{viveiros.map((v) => (
             <tr key={v.id} className={`clicavel ${sel === v.id ? 'sel' : ''} ${v.ciclo ? '' : 'vazio'}`} onClick={() => onSel(v.id)}>
               <td><b>{v.codigo}</b></td><td className="n">{fmt(v.area_ha, 1)} ha</td>
@@ -98,9 +125,17 @@ export function PaginaCiclos({ viveiros, sel, onSel, children }) {
               <td className="n">{v.emCultivo ? v.dias : ''}</td>
               <td className="n">{v.pl ? mil(v.pl) : ''}</td>
               <td className="n">{v.pl && v.area_ha ? fmt(v.pl / (v.area_ha * 10000), 1) : ''}</td>
+              <td>{v.ciclo?.data_povoamento && (() => {
+                const ps = custoPL[v.ciclo.id] || []
+                const semNota = ps.filter((p) => !p.apresentame_id)
+                const nf = ps.map((p) => (p.financeiro_lancamentos?.descricao || '').match(/NF\s*(\d+)/)?.[1]).filter(Boolean)
+                return <button type="button" className={`e-link ${semNota.length ? 'nf-sem' : ''}`} onClick={(e) => { e.stopPropagation(); setIrCusto(true); onSel(v.id) }}>
+                  {!ps.length ? '…' : semNota.length ? '⚠️ sem nota · ligar' : `R$ ${fmt(ps[0].preco_milheiro, 2)}/mil · NF ${nf.join(', ')}`}</button>
+              })()}</td>
             </tr>))}</tbody>
         </table></div>
-        <p className="p-nota">Clique num viveiro para iniciar o ciclo, povoar, lançar complemento ou corrigir os dados gravados.</p>
+        <p className="p-nota">Clique num viveiro para iniciar o ciclo, povoar, lançar complemento ou corrigir os dados gravados. Em “Custo da PL”, toque para informar
+          o preço por milheiro e ligar a nota de larva do Apresenta.me (sem nota, o custo usa o padrão de Configurações).</p>
       </section>
       <section className="p-bloco e-form e-ciclo-form">{children}</section>
     </div>

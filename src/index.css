@@ -560,3 +560,4 @@ section .secao { margin-top: 6px; }
 .nf-ev:first-of-type { border-top: 0; padding-top: 0; }
 .nf-ev-bt { display: flex; gap: 6px; } .nf-ev-bt button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--linha); background: #fff; font-weight: 600; }
 .prev-acoes .mais, .prev-acoes small { grid-column: 1 / -1; }
+.e-link.nf-sem { border-color: #e6c65c; background: #fff8e1; }

@@ -236,7 +236,8 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   valor ÷ milheiros; avisa se a nota ≠ custo calculado). Colunas `povoamentos.preco_milheiro` e `apresentame_id`. Com preço, o custo da PL
   do ciclo = PL × preço ÷ 1000 (`vw_custo_ciclo`; o povoamento sai de `vw_consumo_ciclo` para não usar o preço médio do lote); sem preço,
   preço médio do lote ou `configuracoes.preco_pl_milheiro`. Trigger `povoamento_nota` marca a nota como `ja_no_estoque` (sai do rateio).
-  Notas de larva em 25/11/2026: NF 892 (V02) e NF 893 (V07), R$ 4.200 cada — ainda não ligadas aos povoamentos.
+  Notas de larva NF 892 (V02) e NF 893 (V07), R$ 4.200 cada: **ligadas em 01/12/2026** (a pedido do Antônio) aos povoamentos, a R$ 14/milheiro.
+  Viveiros e ciclos tem a coluna **"Custo da PL"** (preço/milheiro e NF, ou "⚠️ sem nota · ligar" que abre o quadro de custo do povoamento).
 - **Sobrevivência e biomassa estimada** (25/11/2026: "alterar a biomassa atual alterando a sobrevivência; daí pra frente continuar com a %"):
   quadro no escritório (páginas **Biometria** e **Viveiros e ciclos**; `AjusteSobrevivencia` em Escritorio.jsx). Digita a biomassa →
   sobrevivência = (biomassa ÷ último peso + já despescado) ÷ PL; ou digita a sobrevivência. Salvar grava em `estimativas_sobrevivencia`
