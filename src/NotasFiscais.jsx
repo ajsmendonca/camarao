@@ -522,6 +522,7 @@ function EmitenteForm({ cfg, admin, onAlterado }) {
 function ProdutosFiscais({ prods, onAlterado }) {
   const [ed, setEd] = useState({})
   const [msg, setMsg] = useState(null)
+  const [novo, setNovo] = useState(null)   // formulário de produto novo
   const NUM = new Set(['aliq_icms', 'aliq_icms_inter', 'pis_aliq', 'cofins_aliq'])
   const v = (p, k) => (ed[p.codigo]?.[k] ?? (NUM.has(k) ? txt(p[k]) : p[k]) ?? '')
   const set = (p, k) => (e) => setEd((o) => ({ ...o, [p.codigo]: { ...o[p.codigo], [k]: e.target.value } }))
@@ -542,13 +543,64 @@ function ProdutosFiscais({ prods, onAlterado }) {
     <div className="nf-bloco">
       <b>Produtos da nota (tributação — conferir com o contador)</b>
       <div className="p-tabela"><table className="e-plano">
-        <thead><tr><th>Código</th>{cols.map(([, r]) => <th key={r}>{r}</th>)}</tr></thead>
-        <tbody>{prods.map((p) => <tr key={p.codigo}><td><b>{p.codigo}</b></td>{cols.map(([k, , c]) => (
-          <td key={k}><input className={c || 'e-num'} value={v(p, k)} onChange={set(p, k)} /></td>))}</tr>)}</tbody>
+        <thead><tr><th>Código</th>{cols.map(([, r]) => <th key={r}>{r}</th>)}<th /></tr></thead>
+        <tbody>{prods.map((p) => {
+          const ativo = (ed[p.codigo]?.ativo ?? p.ativo) !== false
+          return <tr key={p.codigo} className={ativo ? '' : 'vazio'}><td><b>{p.codigo}</b>{!ativo && <small className="fonte"> inativo</small>}</td>{cols.map(([k, , c]) => (
+            <td key={k}><input className={c || 'e-num'} value={v(p, k)} onChange={set(p, k)} /></td>))}
+            <td><button type="button" className="e-link" onClick={() => setEd((o) => ({ ...o, [p.codigo]: { ...o[p.codigo], ativo: !ativo } }))}>{ativo ? 'desativar' : 'reativar'}</button></td></tr>
+        })}</tbody>
       </table></div>
       {prods.some((p) => p.observacao) && <p className="p-nota">{prods.map((p) => p.observacao).filter(Boolean).join(' ')}</p>}
       {Object.keys(ed).length > 0 && <div className="e-acoes"><button className="e-primario" onClick={salvar}>Salvar produtos</button><button onClick={() => setEd({})}>Desfazer</button></div>}
+      {!novo && <div className="e-acoes"><button onClick={() => {
+        const base = prods.find((p) => p.ativo !== false) || {}   // já vem com a tributação do produto atual
+        setNovo({ codigo: '', descricao: '', ncm: base.ncm || '', unidade: base.unidade || 'kg', cfop_interna: base.cfop_interna || '5101',
+          cfop_interestadual: base.cfop_interestadual || '6101', aliq_icms: txt(base.aliq_icms ?? 19), aliq_icms_inter: txt(base.aliq_icms_inter ?? 12),
+          pis_cst: base.pis_cst || '01', cofins_cst: base.cofins_cst || '01', cst_ibscbs: base.cst_ibscbs || '000', cclass_trib: base.cclass_trib || '000001' })
+        setMsg(null)
+      }}>＋ Novo produto</button></div>}
+      {novo && <NovoProdutoFiscal d={novo} setD={setNovo} existentes={prods.map((p) => p.codigo)}
+        onSalvo={(cod) => { setNovo(null); setMsg({ ok: true, texto: `Produto ${cod} cadastrado. Ele já aparece na emissão da nota.` }); onAlterado() }} />}
       {msg && <p className={`p-msg ${msg.ok ? '' : 'ruim'}`}>{msg.texto}</p>}
+    </div>
+  )
+}
+
+function NovoProdutoFiscal({ d, setD, existentes, onSalvo }) {
+  const [msg, setMsg] = useState(null)
+  const set = (k) => (e) => setD((o) => ({ ...o, [k]: e.target.value }))
+  const cod = d.codigo.trim().toUpperCase()
+  const erros = []
+  if (!cod) erros.push('código')
+  else if (existentes.map((x) => x.toUpperCase()).includes(cod)) erros.push('código já usado')
+  if (!d.descricao.trim()) erros.push('descrição')
+  if (!/^\d{8}$/.test(so(d.ncm))) erros.push('NCM com 8 dígitos')
+  if (!/^\d{4}$/.test(so(d.cfop_interna)) || !/^\d{4}$/.test(so(d.cfop_interestadual))) erros.push('CFOP com 4 dígitos')
+  const salvar = async () => {
+    setMsg(null)
+    const dados = { codigo: cod, descricao: d.descricao.trim(), ncm: so(d.ncm), unidade: d.unidade.trim() || 'kg', cfop_interna: so(d.cfop_interna),
+      cfop_interestadual: so(d.cfop_interestadual), aliq_icms: num(d.aliq_icms) ?? 0, aliq_icms_inter: num(d.aliq_icms_inter) ?? 0,
+      pis_cst: d.pis_cst.padStart(2, '0'), cofins_cst: d.cofins_cst.padStart(2, '0'), cst_ibscbs: d.cst_ibscbs.padStart(3, '0'), cclass_trib: d.cclass_trib.padStart(6, '0') }
+    const { error } = await supabase.from('produtos_fiscais').insert(dados)
+    if (error) return setMsg('Não foi possível salvar: ' + error.message)
+    onSalvo(cod)
+  }
+  const c = (rot, k, o = {}) => <label className={`nf-campo ${o.largo ? 'nf-largo' : ''}`}><span>{rot}</span><input value={d[k]} onChange={set(k)} placeholder={o.ph} inputMode={o.num ? 'decimal' : undefined} /></label>
+  return (
+    <div className="nf-cliente">
+      <b>Novo produto da nota fiscal</b>
+      <div className="nf-grade">
+        {c('Código', 'codigo', { ph: 'ex.: I0120' })}{c('Descrição (sai na nota)', 'descricao', { largo: true, ph: 'ex.: Camarão Grande in Natura com cabeça' })}
+        {c('NCM', 'ncm', { ph: '8 dígitos' })}{c('Unidade', 'unidade', { ph: 'kg' })}
+        {c('CFOP dentro de SE', 'cfop_interna')}{c('CFOP outros estados', 'cfop_interestadual')}
+        {c('ICMS dentro de SE %', 'aliq_icms', { num: true })}{c('ICMS outros estados %', 'aliq_icms_inter', { num: true })}
+        {c('CST PIS', 'pis_cst')}{c('CST COFINS', 'cofins_cst')}{c('CST IBS/CBS', 'cst_ibscbs')}{c('Classificação tributária', 'cclass_trib')}
+      </div>
+      <p className="p-nota">A tributação vem copiada do produto atual (como na NF 48). Mude só se o contador orientar.</p>
+      {erros.length > 0 && <p className="p-msg ruim">Falta: {erros.join(', ')}.</p>}
+      {msg && <p className="p-msg ruim">{msg}</p>}
+      <div className="e-acoes"><button className="e-primario" disabled={erros.length > 0} onClick={salvar}>Cadastrar produto</button><button onClick={() => setD(null)}>Cancelar</button></div>
     </div>
   )
 }

@@ -147,7 +147,8 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
    - **Telas**: escritório › **Notas fiscais** (faixa do ambiente; emitir a partir de uma despesca dos últimos 60 dias — cliente e preço da
      previsão — ou avulsa; cadastro fiscal do cliente com "buscar pelo CNPJ" na BrasilAPI pelo navegador; lista com DANFE, XML, consultar,
      reenviar, inutilizar, carta de correção, cancelar) e Configurações › **Nota fiscal** (certificado A1, testar conexão, emitente, ambiente,
-     série/próximo número, padrões, responsável técnico, produtos). Passar para produção pede confirmação.
+     série/próximo número, padrões, responsável técnico, produtos — **＋ Novo produto** (01/12/2026: vem com a tributação do produto atual;
+     código único, NCM 8 dígitos, CFOP 4) e desativar/reativar; a emissão só lista os ativos). Passar para produção pede confirmação.
    - **IBS/CBS (reforma tributária)**: incluído como na NF 48 — grupo `IBSCBS` por item (vBC, IBS UF 0,1%, IBS mun 0%, CBS 0,9%) e
      `IBSCBSTot`; alíquotas em `nfe_config.padroes` (p_ibs_uf, p_ibs_mun, p_cbs; `ibscbs:false` desliga). Padrões pelo XML: pagamento 01, indPres 0.
    - `nfe_config.ultimo_teste` guarda o resultado do último "Testar conexão" (para conferir de fora).
