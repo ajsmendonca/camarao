@@ -120,9 +120,10 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
    - API: `financial.transactions.index` com filtros `business_id`, `cost_center_id`, `type` (debit/credit), include `plan`.
 
 4. **Nota fiscal de produto (NF-e modelo 55)** — feito em 01/12/2026. Decidido pelo Antônio: **emissão direta com a SEFAZ, dentro do
-   sistema** (sem emissor contratado); configurado **série 3 a partir do nº 1** (Meu Pescado usa a série 2 — última NF 48, emitida pela
-   Focus NFe — e o SAP outra). Em 01/12/2026 o Antônio ainda vai confirmar se continua na série 2 (aí o próximo nº seria 49 e o Meu Pescado
-   não pode mais emitir nela) ou abre a série 3.
+   sistema** (sem emissor contratado). **Série 2, próximo nº 49 em produção** (decidido pelo Antônio em 01/12/2026: continua a série do
+   Meu Pescado/Focus NFe, cuja última nota foi a NF 48 de 27/10/2026) — **o Meu Pescado não pode mais emitir na série 2**. Homologação
+   tem numeração própria (`proximo_numero_homolog`). Conexão testada em 01/12/2026: SVRS homologação respondeu 107 em 300 ms.
+   Cliente W F DOS SANTOS COMERCIO E SERVICOS com cadastro fiscal preenchido pelo XML da NF 48 (a pedido dele).
    NFS-e de aluguéis: esperar (ele vai mandar as notas; aluguel em geral não tem ISS — confirmar com o contador).
    - **Servidor** `api/nfe.js` (função do Vercel, região **gru1** São Paulo; `api/_nfe/`: `xml.js` monta NF-e 4.00 / eventos / inutilização,
      `certificado.js` lê o .pfx com node-forge, assina XMLDSig RSA-SHA1/C14N com xml-crypto e cifra AES-256-GCM, `sefaz.js` SOAP 1.2 com TLS
