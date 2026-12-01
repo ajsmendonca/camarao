@@ -166,7 +166,7 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   biometria, água, ocorrência, insumos). Funções `eh_gestor()` (gestor ou admin) e `eh_admin()`. RLS: lançamentos do campo
   todos leem/inserem, **só admin altera/apaga**; tabelas do gestor só admin apaga; viveiros/configurações só admin altera.
   O envio offline dos lançamentos do campo usa upsert com `ignoreDuplicates` (reenvio do mesmo id não precisa de UPDATE).
-  Antônio = admin. Equipe cadastrada por ele: José Rodrigues (gestor), antonio.campo (campo).
+  Antônio = admin (login "Antonio"). Equipe cadastrada por ele: José Rodrigues (gestor), antonio.campo (campo).
 - **Histórico** (botão 📝; **gestor consulta, admin também corrige/apaga**; precisa de sinal; `src/Registros.jsx`,
   prop `podeEditar`): ração tem visão **por dia** (vw_racao_diaria: lanço, bandejas, sobra, total) e **por trato**; biometria
   mostra o **ganho g/semana** sobre a anterior. Escolhe viveiro → ciclo (atual ou anteriores) → tipo
@@ -352,7 +352,7 @@ Vercel com VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY → no celular, "Adicionar
   Schema aplicado e viveiros V01–V08 cadastrados (V08 3,8 ha). Variáveis `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` no Vercel.
 - Sessões na nuvem: ambiente `camarao` com tokens do Supabase (api.supabase.com) e do Vercel (api.vercel.com) injetados pelo proxy.
   SQL no banco: `POST https://api.supabase.com/v1/projects/clozwpjdpinuroctpoca/database/query` com `{"query": ...}`.
-- Usuários: Antonio José (antonio@barramaricultura.com.br) — gestor, criado em 24/11/2026. Os demais o próprio Antônio
+- Usuários: Antonio José — admin; login **"Antonio"** (desde 01/12/2026, a pedido dele; e-mail interno antonio@equipe.barramaricultura.com.br — antes era antonio@barramaricultura.com.br). Os demais o próprio Antônio
   cadastra no app (tela Equipe). Testes: criar usuários temporários e apagá-los depois (o banco real só tem dados reais).
 
 Demonstração publicada (privada do Antônio): https://claude.ai/artifact/UZGwZKU7UmSbVdvs4emqN3 (modo demonstração; atualizada em 24/11/2026 com estoque, ciclos, povoamento, despesca e previsões — publicar o `dist/` com os arquivos)
