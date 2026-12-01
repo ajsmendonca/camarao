@@ -277,6 +277,16 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   - **Todos os custos rateados entram no ciclo desde o início** (ha × dia de `data_inicio` a `data_fim`), incluindo a preparação.
   - Na preparação o campo pode lançar **insumos, água e ocorrência**; ração, bandejas, biometria, plano e despesca só em cultivo.
   - Dias de cultivo (cartão, alerta >90) contam do povoamento; o cartão em preparação mostra os dias de preparação.
+- **Recebimento de mercadoria** (01/12/2026, pedido do Antônio — "a ração chega na fazenda, depois a nota vem para o escritório"; decidido:
+  **fazenda e escritório** lançam): coletor tem o botão **📥 Recebimento de mercadoria** (produto, kg ou sacos, fornecedor, nº da NF, **foto da
+  nota**, data, obs.); o escritório usa Estoque › Recebimento (mesmo formulário `FormEntrada`). Grava `estoque_movimentos` tipo entrada com
+  `nf_numero`, `fornecedor`, `foto_path`, `origem='recebimento'` — a quantidade entra no saldo na hora. Campo pode inserir (policy
+  `estoque_campo_recebe`: só entrada sem nota/valor). Foto: comprimida no aparelho (1600 px, JPEG 70%, `comprimirFoto`), guardada na fila offline e
+  enviada no sync para o Storage (bucket privado **recebimentos**, `<id>.jpg`; todos enviam, só gestor vê — `urlFotoRecebimento`, link de 1 h).
+  Estoque (escritório) mostra **"Recebimentos aguardando nota do Apresenta.me"**. Financeiro › Notas › Classificar › Entrada no estoque ›
+  **"Ligar a recebimento já lançado"**: lista os recebimentos sem nota (sugere/pré-marca o de mesmo nº de NF), grava `apresentame_id` e `valor`
+  (valor da nota dividido pela quantidade) — sem lançar a quantidade de novo. Desfazer: recebimento só é desligado; entrada criada pela nota
+  (`origem='nota'`) é apagada. Testado em 01/12/2026 com usuário de campo temporário (registro, foto e saldo) e limpo depois.
 - **Pós-larva no estoque** (categoria `pos_larva`, unidade PL; entrada/contagem digitadas em milheiros): entrada = PL compradas;
   povoamento escolhe o lote e **sai do estoque**; contagem acerta as diferenças (bônus do laboratório, perdas).
 - **Encerrar sem despesca**: na Despesca, tipo **Perda total** (motivo obrigatório, biomassa 0) encerra o ciclo.

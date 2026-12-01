@@ -561,3 +561,9 @@ section .secao { margin-top: 6px; }
 .nf-ev-bt { display: flex; gap: 6px; } .nf-ev-bt button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--linha); background: #fff; font-weight: 600; }
 .prev-acoes .mais, .prev-acoes small { grid-column: 1 / -1; }
 .e-link.nf-sem { border-color: #e6c65c; background: #fff8e1; }
+.p-recs { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.p-rec { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--linha); border-radius: 8px; background: #fff; cursor: pointer; }
+.p-rec.sugerido { border-color: var(--ok); background: #eef8f1; }
+.p-rec span { flex: 1; display: flex; flex-direction: column; font-size: 13px; } .p-rec small { color: var(--cinza); }
+.foto-nota img { max-width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; border: 1px solid var(--linha); margin-top: 6px; }
+.e-sub { margin: 16px 0 8px !important; }

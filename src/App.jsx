@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react'
 import {
   carregarCadastro, listarLancamentos, adicionarLancamento, excluirLancamento, uuid,
   sincronizar, getOperador, setOperador, hoje, agora, MODO_DEMO, resetarDemo, supabase,
-  emailDoLogin, normalizaLogin, sair, equipe, precoTabela, kgPadrao, PLANO_PADRAO, nfe, baixarArquivo,
+  emailDoLogin, normalizaLogin, sair, equipe, precoTabela, kgPadrao, PLANO_PADRAO, nfe, baixarArquivo, comprimirFoto,
 } from './data'
 import Painel from './Painel'
 import Registros from './Registros'
@@ -50,7 +50,7 @@ const UNIDADES = ['kg', 'g', 'L', 'mL', 'sc', 'un']
 const fq = (n) => fmt(n, Math.abs(n - Math.round(n)) < 0.05 ? 0 : 1)
 // quantidade com unidade; pós-larva em mil PL
 const qtdProd = (p, n) => p?.categoria === 'pos_larva' ? `${mil(n)} PL` : `${fq(n)} ${p?.unidade || ''}`
-const TELA_NOME = { pesar: 'Pesar ração', pesagem: 'Pesagem', sobrevivencia: 'Sobrevivência estimada', cadastros: 'Clientes e fornecedores', registros: 'Histórico', equipe: 'Equipe', previsao: 'Previsão de despesca', cliente: 'Cliente', ciclo: 'Ciclos',  povoamento: 'Povoamento', despesca: 'Despesca', estoque: 'Estoque', produto: 'Produto', plano: 'Plano de ração', insumo: 'Insumo', racao: 'Ração', checagem: 'Bandejas', colocacao: 'Colocação', retirada: 'Retirada', biometria: 'Biometria', agua: 'Água', ocorrencia: 'Ocorrência' }
+const TELA_NOME = { recebimento: 'Recebimento de mercadoria', pesar: 'Pesar ração', pesagem: 'Pesagem', sobrevivencia: 'Sobrevivência estimada', cadastros: 'Clientes e fornecedores', registros: 'Histórico', equipe: 'Equipe', previsao: 'Previsão de despesca', cliente: 'Cliente', ciclo: 'Ciclos',  povoamento: 'Povoamento', despesca: 'Despesca', estoque: 'Estoque', produto: 'Produto', plano: 'Plano de ração', insumo: 'Insumo', racao: 'Ração', checagem: 'Bandejas', colocacao: 'Colocação', retirada: 'Retirada', biometria: 'Biometria', agua: 'Água', ocorrencia: 'Ocorrência' }
 
 export default function App() {
   const [cad, setCad] = useState(null)
@@ -307,8 +307,8 @@ export default function App() {
       if (online) sync()
       return
     }
-    const nome = tipo === 'estoque' ? (dados.tipo === 'entrada' ? 'Entrada de estoque' : 'Ajuste de estoque') : TELA_NOME[tipo]
-    setAviso({ tipo: 'ok', texto: `${nome} ${['plano', 'insumo', 'produto', 'estoque', 'povoamento'].includes(tipo) && dados?.tipo !== 'entrada' ? 'salvo' : 'salva'} no aparelho` + (online ? '' : ' — envia quando tiver sinal') })
+    const nome = tipo === 'estoque' ? (dados.tipo === 'entrada' ? 'Recebimento' : 'Ajuste de estoque') : TELA_NOME[tipo]
+    setAviso({ tipo: 'ok', texto: `${nome} ${['plano', 'insumo', 'produto', 'estoque', 'povoamento'].includes(tipo) ? 'salvo' : 'salva'} no aparelho` + (online ? '' : ' — envia quando tiver sinal') })
     if (online) sync()
   }
 
@@ -399,6 +399,7 @@ export default function App() {
         {tela === 'checagem' && <FormChecagem viveiros={viveiros} racoes={racoes} onSalvar={salvar} irTrato={() => setTela('racao')} />}
         {tela === 'insumo' && <FormInsumo viveiros={viveiros} insumos={insumos} onSalvar={salvar} />}
         {tela === 'estoque' && <TelaEstoque produtos={produtos} viveiros={viveiros} gestor={false} onSalvar={salvar} />}
+        {tela === 'recebimento' && <div className="form"><FormEntrada produtos={produtos} onSalvar={salvar} /></div>}
         {tela === 'biometria' && <FormBiometria viveiros={viveiros} onSalvar={salvar} />}
         {tela === 'agua' && <FormAgua viveiros={viveiros} params={cad.config.parametros_agua} onSalvar={salvar} />}
         {tela === 'ocorrencia' && <FormOcorrencia viveiros={viveiros} onSalvar={salvar} />}
@@ -562,6 +563,7 @@ function Inicio({ viveiros, irPara, tratos, pendentes, gestor, onEscritorio }) {
         <button className="acao ocor" onClick={() => irPara('ocorrencia')}><span>⚠️</span>Ocorrência</button>
         <button className="acao insumo" onClick={() => irPara('insumo')}><span>🧪</span>Insumos</button>
         <button className="acao estoque" onClick={() => irPara('estoque')}><span>📦</span>Estoque</button>
+        <button className="acao receb largo" onClick={() => irPara('recebimento')}><span>📥</span>Recebimento de mercadoria</button>
         {gestor && <button className="acao painel-btn largo" onClick={() => onEscritorio()}><span>🖥️</span>Escritório</button>}
       </div>
       {pendentes > 0 && <button className="faixa" onClick={() => irPara('envios')}>{pendentes} lançamento(s) aguardando envio</button>}
@@ -1177,7 +1179,7 @@ function Envios({ lanc, viveiros, ciclos, produtos, clientes, online, onSync, on
   const nomeViveiro = (cid) => viveiros.find((v) => v.id === ciclos.find((c) => c.id === cid)?.viveiro_id)?.codigo || '?'
   const resumo = (l) => {
     const d = l.dados
-    if (l.tipo === 'estoque') { const pr = produtos.find((x) => x.id === d.produto_id); return `${d.tipo === 'entrada' ? 'entrada' : 'ajuste'} ${d.quantidade > 0 ? '+' : '−'}${qtdProd(pr, Math.abs(d.quantidade))}${d.documento ? ` · ${d.documento}` : ''}` }
+    if (l.tipo === 'estoque') { const pr = produtos.find((x) => x.id === d.produto_id); return `${d.tipo === 'entrada' ? 'recebimento' : 'ajuste'} ${d.quantidade > 0 ? '+' : '−'}${qtdProd(pr, Math.abs(d.quantidade))}${d.documento ? ` · ${d.documento}` : ''}${d.foto_b64 ? ' · 📷 foto aguardando envio' : d.foto_enviada ? ' · 📷' : ''}` }
     if (l.tipo === 'cliente') return d.telefone || 'pré-cadastro'
     if (l.tipo === 'previsao') return d.status === 'cancelada' ? 'cancelada' : `${dataBR(d.data_prevista)} · ${fmt(d.biomassa_prev_kg, 0)} kg · ${fmt(d.peso_medio_prev_g, 1)} g${d.cliente_id ? ` · ${clientes.find((c) => c.id === d.cliente_id)?.nome || ''}` : ''}`
     if (l.tipo === 'ciclo') return `início ${dataBR(d.data_inicio)} · em preparação`
@@ -1235,7 +1237,7 @@ function Envios({ lanc, viveiros, ciclos, produtos, clientes, online, onSync, on
 function TelaEstoque({ produtos, viveiros, gestor, onSalvar, semSaldo = false }) {
   const [aba, setAba] = useState(semSaldo ? 'entrada' : 'saldo')
   const salvar = async (tipo, dados) => { await onSalvar(tipo, dados, null, 'estoque'); setAba(semSaldo ? 'entrada' : 'saldo') }
-  const abas = [...(semSaldo ? [] : [['saldo', 'Saldo']]), ...(gestor ? [['entrada', 'Entrada'], ['ajuste', 'Contagem'], ['produto', 'Produto']] : [])]
+  const abas = [...(semSaldo ? [] : [['saldo', 'Saldo']]), ...(gestor ? [['entrada', 'Recebimento'], ['ajuste', 'Contagem'], ['produto', 'Produto']] : [])]
   return (
     <div className="form">
       {abas.length > 1 && <Alternar opcoes={abas} valor={aba} onChange={setAba} />}
@@ -1277,20 +1279,32 @@ function SaldoEstoque({ produtos, viveiros, gestor }) {
   </>)
 }
 
-function FormEntrada({ produtos, onSalvar }) {
+// Entrada / recebimento de mercadoria: quantidade, fornecedor, nº da NF e foto da nota. Lançado pela fazenda (coletor) ou pelo escritório;
+// o valor vem depois, quando o escritório liga a nota do Apresenta.me (Financeiro › Notas › Entrada no estoque › ligar ao recebimento).
+function FormEntrada({ produtos, onSalvar, fornecedores = [] }) {
   const [produto, setProduto] = useState(null)
   const [data, setData] = useState(hoje())
   const [modo, setModo] = useState('kg')       // kg direto ou em sacos
   const [qtd, setQtd] = useState('')
   const [kgSaco, setKgSaco] = useState('25')
-  const [doc, setDoc] = useState('')
+  const [forn, setForn] = useState('')
+  const [nf, setNf] = useState('')
   const [obs, setObs] = useState('')
+  const [foto, setFoto] = useState(null)       // base64 (JPEG reduzido)
+  const [lendoFoto, setLendoFoto] = useState(false)
   const prod = produtos.find((p) => p.id === produto)
   const emSacos = prod?.unidade === 'kg' && modo === 'sacos'
   const fator = prod?.categoria === 'pos_larva' ? 1000 : 1 // PL digitada em milheiros
   const q = emSacos ? (num(qtd) || 0) * (num(kgSaco) || 0) : num(qtd) * fator
   const alertas = []
   if (prod && prod.unidade === 'kg' && q > 50000) alertas.push(`${fq(q)} kg é uma entrada muito grande — confira.`)
+  if (prod && q > 0 && !nf.trim()) alertas.push('Sem número da nota fiscal: o escritório vai precisar dele para ligar a nota do Apresenta.me.')
+  const pegaFoto = async (e) => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    setLendoFoto(true)
+    try { setFoto(await comprimirFoto(f)) } catch { setFoto(null) } finally { setLendoFoto(false) }
+  }
   return (<>
     <EscolhaProduto rotulo="Produto recebido" produtos={produtos} valor={produto} onChange={setProduto} todos />
     {prod && (<>
@@ -1303,15 +1317,26 @@ function FormEntrada({ produtos, onSalvar }) {
       ) : <CampoNum rotulo={fator > 1 ? 'PL recebidas (milheiros)' : 'Quantidade recebida'} valor={qtd} onChange={setQtd} sufixo={fator > 1 ? 'mil PL' : prod.unidade} grande />}
       <div className="resultado"><span>Saldo depois da entrada</span><b>{qtdProd(prod, prod.saldo + (q > 0 ? q : 0))}</b>
         {emSacos && q > 0 && <small>{fq(q)} kg recebidos</small>}</div>
+      <label className="campo"><span>Fornecedor</span>
+        <input value={forn} onChange={(e) => setForn(e.target.value)} placeholder="Quem entregou (ex.: Guaraves)" list="lista-fornecedores" />
+        <datalist id="lista-fornecedores">{fornecedores.map((f) => <option key={f} value={f} />)}</datalist></label>
+      <label className="campo"><span>Nº da nota fiscal</span>
+        <input value={nf} onChange={(e) => setNf(e.target.value.replace(/[^\d./-]/g, ''))} inputMode="numeric" placeholder="Ex.: 12345" /></label>
+      <label className="campo foto-nota"><span>Foto da nota (opcional)</span>
+        <input type="file" accept="image/*" capture="environment" onChange={pegaFoto} />
+        {lendoFoto && <small>Preparando a foto…</small>}
+        {foto && <img src={`data:image/jpeg;base64,${foto}`} alt="Foto da nota" />}
+        {foto && <button type="button" className="mais" onClick={() => setFoto(null)}>Tirar a foto</button>}</label>
       <label className="campo"><span>Data do recebimento</span>
         <input type="date" value={data} max={hoje()} onChange={(e) => setData(e.target.value)} /></label>
-      <label className="campo"><span>Nota fiscal / fornecedor</span>
-        <input value={doc} onChange={(e) => setDoc(e.target.value)} placeholder="Opcional" /></label>
       <label className="campo"><span>Observação</span>
-        <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Opcional" /></label>
+        <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Opcional (sacos rasgados, falta, troca…)" /></label>
     </>)}
-    <Salvar pronto={prod && q > 0 && data} alertas={alertas}
-      onSalvar={() => onSalvar('estoque', { produto_id: produto, data, tipo: 'entrada', quantidade: Math.round(q * 100) / 100, documento: doc.trim() || null, observacao: obs.trim() || null })} />
+    <Salvar pronto={prod && q > 0 && data && !lendoFoto} alertas={alertas}
+      onSalvar={() => onSalvar('estoque', { produto_id: produto, data, tipo: 'entrada', quantidade: Math.round(q * 100) / 100,
+        fornecedor: forn.trim() || null, nf_numero: nf.trim() || null, origem: 'recebimento',
+        documento: [nf.trim() && `NF ${nf.trim()}`, forn.trim()].filter(Boolean).join(' · ') || null,
+        observacao: obs.trim() || null, ...(foto ? { foto_b64: foto } : {}) })} />
   </>)
 }
 

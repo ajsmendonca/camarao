@@ -192,14 +192,24 @@ export async function sincronizar() {
       if (MODO_DEMO) { await new Promise((r) => setTimeout(r, 120)) }
       else {
         const dados = { id: item.id, ...item.dados }
+        // recebimento com foto da nota: sobe a foto (Storage, bucket recebimentos) antes do registro; guardada no aparelho até subir
+        if (item.tipo === 'estoque' && dados.foto_b64) {
+          const bin = Uint8Array.from(atob(dados.foto_b64), (c) => c.charCodeAt(0))
+          const caminho = `${item.id}.jpg`
+          const { error: ef } = await supabase.storage.from('recebimentos').upload(caminho, bin, { contentType: 'image/jpeg', upsert: false })
+          if (ef && !/exists|duplicate/i.test(ef.message)) { erro = 'foto da nota: ' + ef.message; break }
+          dados.foto_path = caminho
+        }
+        delete dados.foto_b64
         if (['produto', 'ciclo', 'cliente'].includes(item.tipo)) delete dados.lancado_por
         // lançamentos do campo só podem ser inseridos (corrigir é do admin): reenvio do mesmo id é ignorado.
         // ciclo, plano, previsão, produto etc. podem ser alterados pelo gestor: reenvio atualiza.
-        const soInsere = ['racao', 'pesagem', 'colocacao', 'retirada', 'biometria', 'agua', 'ocorrencia', 'insumo'].includes(item.tipo)
+        const soInsere = ['racao', 'pesagem', 'estoque', 'colocacao', 'retirada', 'biometria', 'agua', 'ocorrencia', 'insumo'].includes(item.tipo)
         const { error } = await supabase.from(TABELA[item.tipo]).upsert(dados, { onConflict: 'id', ignoreDuplicates: soInsere })
         if (error) { erro = error.message; break }
       }
       item.sincronizado = true; item.enviado_em = new Date().toISOString(); enviados++
+      if (item.dados?.foto_b64) { item.dados = { ...item.dados, foto_b64: undefined, foto_enviada: true } }   // libera espaço no aparelho
     }
     // mantém no aparelho só os últimos 30 dias já enviados
     const limite = Date.now() - 30 * 864e5
@@ -259,7 +269,7 @@ export async function carregarPainel(cad) {
   if (MODO_DEMO) return painelDemo(cad)
   const desde = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10)
   const ids = (cad.ciclos || []).map((c) => c.id)
-  const [res, bio, rac, ag, ret, enc, fin, cus, notas, dest, ent] = await Promise.all([
+  const [res, bio, rac, ag, ret, enc, fin, cus, notas, dest, ent, rec] = await Promise.all([
     supabase.from('vw_ciclo_resumo').select('*').in('status', ['preparacao', 'em_cultivo']),
     supabase.from('biometrias').select('ciclo_id, data, peso_medio_g').eq('tipo', 'simples').in('ciclo_id', ids).order('data'),
     supabase.from('vw_racao_diaria').select('*').in('ciclo_id', ids).gte('data', desde).order('data'),
@@ -273,9 +283,12 @@ export async function carregarPainel(cad) {
     supabase.from('vw_custo_ciclo').select('*').in('status', ['preparacao', 'em_cultivo']),
     supabase.from('financeiro_lancamentos').select('*').eq('tipo', 'debit').order('data', { ascending: false }).limit(500),
     supabase.from('financeiro_destino').select('*'),
-    supabase.from('estoque_movimentos').select('id, produto_id, quantidade, valor, apresentame_id').not('apresentame_id', 'is', null),
+    supabase.from('estoque_movimentos').select('id, produto_id, quantidade, valor, apresentame_id, origem').not('apresentame_id', 'is', null),
+    // recebimentos lançados no app que ainda esperam a nota do Apresenta.me
+    supabase.from('estoque_movimentos').select('id, produto_id, data, quantidade, nf_numero, fornecedor, documento, foto_path, lancado_por, criado_em')
+      .eq('tipo', 'entrada').is('apresentame_id', null).gte('data', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)).order('data', { ascending: false }),
   ])
-  const erro = [res, bio, rac, ag, ret, enc, fin, cus, notas, dest, ent].find((r) => r.error)?.error
+  const erro = [res, bio, rac, ag, ret, enc, fin, cus, notas, dest, ent, rec].find((r) => r.error)?.error
   if (erro) throw erro
   const n = (x) => (x == null ? null : Number(x))
   return {
@@ -289,6 +302,7 @@ export async function carregarPainel(cad) {
     notas: (notas.data || []).map((x) => ({ ...x, valor: Number(x.valor) })),
     destinos: Object.fromEntries((dest.data || []).map((d) => [d.apresentame_id, d])),
     entradasNota: ent.data || [],
+    recebimentos: (rec.data || []).map((r) => ({ ...r, quantidade: Number(r.quantidade) })),
     demo: false,
   }
 }
@@ -320,7 +334,7 @@ function painelDemo(cad) {
     { ciclo_id: 'e2', faturamento: 43560, custo: 47100, resultado: -3540, clientes: 'Comprador B (exemplo)' },
     { ciclo_id: 'e3', faturamento: 48300, custo: 61000, resultado: -12700, clientes: 'Comprador A (exemplo)' },
   ])
-  return { resumos: {}, biometrias, racao, agua, retiradas, encerrados, custos: {}, notas: [], destinos: {}, entradasNota: [], demo: true }
+  return { resumos: {}, biometrias, racao, agua, retiradas, encerrados, custos: {}, notas: [], destinos: {}, entradasNota: [], recebimentos: [], demo: true }
 }
 
 function juntaFinanceiro(enc, fin) {
@@ -353,4 +367,23 @@ export function baixarArquivo(nome, conteudo, tipo) {
   const url = window.URL.createObjectURL(blob)
   const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => window.URL.revokeObjectURL(url), 5000)
+}
+
+// foto da nota do recebimento: reduz para no máximo 1600 px e JPEG ~70% (cabe no aparelho e sobe rápido); devolve base64 sem prefixo
+export async function comprimirFoto(arquivo) {
+  const url = window.URL.createObjectURL(arquivo)
+  try {
+    const img = await new Promise((ok, falha) => { const i = new Image(); i.onload = () => ok(i); i.onerror = falha; i.src = url })
+    const escala = Math.min(1, 1600 / Math.max(img.width, img.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala)
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    return c.toDataURL('image/jpeg', 0.7).split(',')[1]
+  } finally { window.URL.revokeObjectURL(url) }
+}
+// endereço temporário (1 h) para ver a foto de um recebimento (só gestor)
+export async function urlFotoRecebimento(caminho) {
+  const { data, error } = await supabase.storage.from('recebimentos').createSignedUrl(caminho, 3600)
+  if (error) throw error
+  return data.signedUrl
 }

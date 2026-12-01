@@ -1,7 +1,7 @@
 // App do escritório (gestor/admin): menu lateral com as páginas de gestão.
 // O coletor de campo (App.jsx) continua sendo o app do celular, enxuto e offline.
 import { useEffect, useMemo, useState, useCallback } from 'react'
-import { carregarPainel, hoje, MODO_DEMO, salvarConfig, supabase, PRECO_PADRAO, PLANO_PADRAO, kgPadrao } from './data'
+import { carregarPainel, hoje, MODO_DEMO, salvarConfig, supabase, PRECO_PADRAO, PLANO_PADRAO, kgPadrao, urlFotoRecebimento } from './data'
 import { CustosViveiros, NotasApresentame } from './Financeiro'
 import { TabelaPreco, Impostos } from './Painel'
 
@@ -275,6 +275,14 @@ export function PlanoTabela({ viveiros, racoes, tratosPadrao, onSalvar, onDetalh
 // ---------- Estoque: tabela de saldos (com preço médio) + lançamentos do gestor ----------
 export function PaginaEstoque({ produtos, viveiros, online, children }) {
   const [precos, setPrecos] = useState({})
+  const [receb, setReceb] = useState(null)   // recebimentos que esperam a nota do Apresenta.me
+  useEffect(() => {
+    if (MODO_DEMO || !online) return
+    supabase.from('estoque_movimentos').select('id, produto_id, data, quantidade, nf_numero, fornecedor, documento, foto_path, lancado_por, observacao')
+      .eq('tipo', 'entrada').is('apresentame_id', null).gte('data', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10))
+      .order('data', { ascending: false }).then(({ data }) => setReceb(data || []))
+  }, [online, produtos.length])
+  const verFoto = async (r) => { try { window.open(await urlFotoRecebimento(r.foto_path), '_blank') } catch (e) { alert('Não foi possível abrir a foto: ' + e.message) } }
   useEffect(() => {
     if (MODO_DEMO || !online) return
     supabase.from('vw_preco_medio').select('produto_id, preco_medio').then(({ data }) =>
@@ -308,6 +316,19 @@ export function PaginaEstoque({ produtos, viveiros, online, children }) {
           </table></div>
         )}
         <label className="e-check"><input type="checkbox" checked={mostrarInativos} onChange={(e) => setMostrarInativos(e.target.checked)} /> Mostrar produtos inativos</label>
+        {receb && receb.length > 0 && (<>
+          <h2 className="e-sub">Recebimentos aguardando nota do Apresenta.me ({receb.length})</h2>
+          <div className="p-tabela"><table>
+            <thead><tr><th>Data</th><th>Produto</th><th className="n">Quantidade</th><th>NF</th><th>Fornecedor</th><th>Lançado por</th><th /></tr></thead>
+            <tbody>{receb.map((r) => { const pr = produtos.find((x) => x.id === r.produto_id)
+              return <tr key={r.id} className="atencao"><td>{dataBR(r.data)}</td><td>{pr?.nome || '—'}</td>
+                <td className="n">{pr?.categoria === 'pos_larva' ? `${mil(Number(r.quantidade))} PL` : `${fmt(Number(r.quantidade), 0)} ${pr?.unidade || ''}`}</td>
+                <td>{r.nf_numero || '—'}</td><td>{r.fornecedor || r.documento || '—'}</td><td>{r.lancado_por}</td>
+                <td>{r.foto_path && <button className="e-link" onClick={() => verFoto(r)}>📷 foto</button>}</td></tr> })}</tbody>
+          </table></div>
+          <p className="p-nota">A quantidade já está no saldo. Quando a nota aparecer no Apresenta.me (Cadastros › Sincronizar), ligue-a em
+            Financeiro › Notas do Apresenta.me › Classificar › Entrada no estoque › <b>Ligar a recebimento já lançado</b> — o valor entra no preço médio.</p>
+        </>)}
         <p className="p-nota">Saídas automáticas: trato, ração colocada nas bandejas, aplicação de insumo e povoamento. Preço médio = saldo inicial × preço do Meu Pescado
           + entradas com nota do Apresenta.me, dividido pela quantidade. “Dura” = saldo ÷ soma dos planos de ração vigentes.</p>
       </section>
@@ -334,7 +355,7 @@ export function PaginaFinanceiro({ cad, viveiros, produtos, online, onAlterado }
       {!online && !MODO_DEMO && <p className="p-erro">Sem internet: o financeiro precisa de sinal.</p>}
       {!serie && !erro && (online || MODO_DEMO) && <p className="p-vazio">Carregando…</p>}
       {serie && <CustosViveiros viveiros={viveiros} custos={serie.custos || {}} primeiraNota={primeiraNota} />}
-      {serie && !serie.demo && <NotasApresentame notas={serie.notas} destinos={serie.destinos} entradasNota={serie.entradasNota}
+      {serie && !serie.demo && <NotasApresentame notas={serie.notas} destinos={serie.destinos} entradasNota={serie.entradasNota} recebimentos={serie.recebimentos}
         viveiros={viveiros} produtos={produtos} usuario={cad.nome} onAlterado={async () => { await carregar(); onAlterado?.() }} />}
     </div>
   )

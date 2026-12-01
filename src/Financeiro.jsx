@@ -1,6 +1,6 @@
 // Custos por viveiro e classificação das notas do Apresenta.me (painel do escritório; gestor/admin; precisa de sinal).
 import { useState } from 'react'
-import { supabase, hoje } from './data'
+import { supabase, hoje, urlFotoRecebimento } from './data'
 
 const reais = (n) => n == null ? '–' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 const reais2 = (n) => n == null ? '–' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -45,7 +45,7 @@ export function CustosViveiros({ viveiros, custos, primeiraNota }) {
   )
 }
 
-export function NotasApresentame({ notas, destinos, entradasNota, viveiros, produtos, usuario, onAlterado }) {
+export function NotasApresentame({ notas, destinos, entradasNota, recebimentos = [], viveiros, produtos, usuario, onAlterado }) {
   const [filtro, setFiltro] = useState('classificar')
   const [aberta, setAberta] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -64,7 +64,11 @@ export function NotasApresentame({ notas, destinos, entradasNota, viveiros, prod
   const desfazer = async (n) => {
     setMsg(null)
     if (entradasDe(n.apresentame_id).length) {
-      const { error } = await supabase.from('estoque_movimentos').delete().eq('apresentame_id', n.apresentame_id)
+      // recebimento lançado no app: só desliga a nota (a quantidade continua no estoque); entrada criada pela nota: apaga
+      const { error: e1 } = await supabase.from('estoque_movimentos').update({ apresentame_id: null, valor: null })
+        .eq('apresentame_id', n.apresentame_id).or('origem.is.null,origem.neq.nota')
+      if (e1) return setMsg({ erro: true, texto: e1.message })
+      const { error } = await supabase.from('estoque_movimentos').delete().eq('apresentame_id', n.apresentame_id).eq('origem', 'nota')
       if (error) return setMsg({ erro: true, texto: 'Só o admin desfaz uma entrada de estoque: ' + error.message })
     }
     await supabase.from('financeiro_destino').delete().eq('apresentame_id', n.apresentame_id)
@@ -72,13 +76,20 @@ export function NotasApresentame({ notas, destinos, entradasNota, viveiros, prod
   }
   const classificar = async (n, destino, extra) => {
     setMsg(null)
-    if (destino === 'estoque') {
+    if (destino === 'estoque' && extra.ligar) {
+      // liga a nota a recebimentos já lançados (fazenda/escritório): só grava o valor; a quantidade já está no estoque
+      if (!extra.ligar.length) return setMsg({ erro: true, texto: 'Escolha o recebimento.' })
+      for (const l of extra.ligar) {
+        const { error } = await supabase.from('estoque_movimentos').update({ apresentame_id: n.apresentame_id, valor: l.valor }).eq('id', l.id)
+        if (error) return setMsg({ erro: true, texto: error.message })
+      }
+    } else if (destino === 'estoque') {
       const linhas = extra.linhas.filter((l) => l.produto && l.q > 0)
       if (!linhas.length) return setMsg({ erro: true, texto: 'Informe produto e quantidade.' })
       const qt = linhas.reduce((s, l) => s + (l.v != null ? 0 : l.q), 0), vInf = linhas.reduce((s, l) => s + (l.v || 0), 0)
       const resto = n.valor - vInf
       const rows = linhas.map((l) => ({ id: crypto.randomUUID(), produto_id: l.produto, data: hoje(), tipo: 'entrada', quantidade: l.q,
-        valor: Math.round((l.v != null ? l.v : resto * (l.q / qt)) * 100) / 100, apresentame_id: n.apresentame_id,
+        valor: Math.round((l.v != null ? l.v : resto * (l.q / qt)) * 100) / 100, apresentame_id: n.apresentame_id, origem: 'nota',
         documento: [n.pessoa_nome, n.descricao].filter(Boolean).join(' — ').slice(0, 200), lancado_por: usuario }))
       const { error } = await supabase.from('estoque_movimentos').insert(rows)
       if (error) return setMsg({ erro: true, texto: error.message })
@@ -113,7 +124,7 @@ export function NotasApresentame({ notas, destinos, entradasNota, viveiros, prod
               </tr>,
               aberta === n.apresentame_id && (
                 <tr key={n.apresentame_id + 'f'} className="p-form-linha"><td colSpan={7}>
-                  <Classificar nota={n} viveiros={viveiros} produtos={produtos} onSalvar={(d, x) => classificar(n, d, x)} onFechar={() => setAberta(null)} />
+                  <Classificar nota={n} viveiros={viveiros} produtos={produtos} recebimentos={recebimentos} onSalvar={(d, x) => classificar(n, d, x)} onFechar={() => setAberta(null)} />
                 </td></tr>
               ),
             ]
@@ -128,17 +139,29 @@ export function NotasApresentame({ notas, destinos, entradasNota, viveiros, prod
   )
 }
 
-function Classificar({ nota, viveiros, produtos, onSalvar, onFechar }) {
+function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, onFechar }) {
   const sugest = Number(nota.plano_id) === 16636 ? 'pos_larva' : Number(nota.plano_id) === 15368 ? 'racao' : null
   // larva: o custo já entra pelo povoamento (PL × preço do milheiro); ração: normalmente vira entrada no estoque
   const [destino, setDestino] = useState(sugest === 'pos_larva' ? 'ja_no_estoque' : sugest ? 'estoque' : 'rateio')
   const [linhas, setLinhas] = useState([{ produto: '', q: '', v: '' }])
+  // recebimentos sem nota: sugere os que têm o mesmo nº de NF da nota (ou o mesmo fornecedor)
+  const nfNota = (String(nota.descricao || '').match(/NF[\s.º°nN-]*(\d+)/i) || [])[1]
+  const pareceDaNota = (r) => (r.nf_numero && nfNota && String(Number(r.nf_numero)) === String(Number(nfNota)))
+  const recs = [...recebimentos].sort((a, b) => Number(pareceDaNota(b)) - Number(pareceDaNota(a)))
+  const [modoEst, setModoEst] = useState(recebimentos.length ? 'ligar' : 'nova')
+  const [marcados, setMarcados] = useState(() => recs.filter(pareceDaNota).map((r) => r.id))
+  const qSel = recs.filter((r) => marcados.includes(r.id)).reduce((s, r) => s + r.quantidade, 0)
+  const nomeProd = (id) => produtos.find((p) => p.id === id)?.nome || 'produto'
+  const unid = (id) => produtos.find((p) => p.id === id)?.unidade || ''
+  const verFoto = async (r) => { try { window.open(await urlFotoRecebimento(r.foto_path), '_blank') } catch (e) { alert('Não foi possível abrir a foto: ' + e.message) } }
   const [ciclo, setCiclo] = useState('')
   const num = (s) => { const t = String(s ?? '').trim(); if (!t) return null; const n = Number(t.replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : NaN }
   const prods = produtos.filter((p) => p.ativo !== false).sort((a, b) => (a.categoria === sugest ? -1 : 0) - (b.categoria === sugest ? -1 : 0) || a.nome.localeCompare(b.nome))
   const abertos = viveiros.filter((v) => v.ciclo)
   const fator = (pid) => (produtos.find((p) => p.id === pid)?.categoria === 'pos_larva' ? 1000 : 1)
-  const salvar = () => onSalvar(destino, {
+  const salvar = () => onSalvar(destino, destino === 'estoque' && modoEst === 'ligar' ? {
+    ligar: recs.filter((r) => marcados.includes(r.id)).map((r) => ({ id: r.id, valor: Math.round(nota.valor * (qSel ? r.quantidade / qSel : 0) * 100) / 100 })),
+  } : {
     ciclo,
     linhas: linhas.map((l) => ({ produto: l.produto, q: (num(l.q) || 0) * fator(l.produto), v: l.v === '' ? null : num(l.v) })),
   })
@@ -146,7 +169,26 @@ function Classificar({ nota, viveiros, produtos, onSalvar, onFechar }) {
     <div className="p-classif">
       <div className="p-filtros">{Object.entries(DESTINOS).map(([k, t]) => (
         <button key={k} className={destino === k ? 'sel' : ''} onClick={() => setDestino(k)}>{t}</button>))}</div>
-      {destino === 'estoque' && (<>
+      {destino === 'estoque' && recebimentos.length > 0 && (
+        <div className="p-filtros">
+          <button className={modoEst === 'ligar' ? 'sel' : ''} onClick={() => setModoEst('ligar')}>Ligar a recebimento já lançado</button>
+          <button className={modoEst === 'nova' ? 'sel' : ''} onClick={() => setModoEst('nova')}>Lançar entrada nova</button>
+        </div>
+      )}
+      {destino === 'estoque' && modoEst === 'ligar' && (<>
+        <small className="p-nota">Recebimentos lançados pela fazenda ou pelo escritório que ainda esperam a nota{nfNota ? ` (procurando a NF ${nfNota})` : ''}.
+          Marque o(s) que esta nota paga: o valor (R$ {Number(nota.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}) é dividido pela quantidade.</small>
+        <div className="p-recs">{recs.map((r) => (
+          <label key={r.id} className={`p-rec ${pareceDaNota(r) ? 'sugerido' : ''}`}>
+            <input type="checkbox" checked={marcados.includes(r.id)} onChange={(e) => setMarcados((m) => (e.target.checked ? [...m, r.id] : m.filter((x) => x !== r.id)))} />
+            <span><b>{dataBR(r.data)} · {nomeProd(r.produto_id)} · {r.quantidade.toLocaleString('pt-BR')} {unid(r.produto_id)}</b>
+              <small>{[r.nf_numero && `NF ${r.nf_numero}`, r.fornecedor, r.lancado_por && `lançado por ${r.lancado_por}`].filter(Boolean).join(' · ') || r.documento || ''}
+                {pareceDaNota(r) && ' · ✓ mesmo nº de NF'}
+                {marcados.includes(r.id) && qSel > 0 && ` → R$ ${(nota.valor * r.quantidade / qSel).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</small></span>
+            {r.foto_path && <button type="button" className="p-acao sec" onClick={(e) => { e.preventDefault(); verFoto(r) }}>📷 foto</button>}
+          </label>))}</div>
+      </>)}
+      {destino === 'estoque' && modoEst === 'nova' && (<>
         {linhas.map((l, i) => (
           <div key={i} className="p-linha-ent">
             <select value={l.produto} onChange={(e) => setLinhas(linhas.map((x, j) => (j === i ? { ...x, produto: e.target.value } : x)))}>
@@ -166,7 +208,7 @@ function Classificar({ nota, viveiros, produtos, onSalvar, onFechar }) {
         </select>
       )}
       <div className="p-filtros">
-        <button className="p-acao" disabled={destino === 'ciclo' && !ciclo} onClick={salvar}>Salvar</button>
+        <button className="p-acao" disabled={(destino === 'ciclo' && !ciclo) || (destino === 'estoque' && modoEst === 'ligar' && !marcados.length)} onClick={salvar}>Salvar</button>
         <button className="p-acao sec" onClick={onFechar}>Cancelar</button>
       </div>
     </div>
