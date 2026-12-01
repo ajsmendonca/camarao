@@ -6,6 +6,7 @@ import { montaNFe, montaEvento, montaInutilizacao, NS, UF_COD, dataHoraBR } from
 import { lerPfx, assinar, cifrar, decifrar } from './_nfe/certificado.js'
 import { chamar, campo, bloco } from './_nfe/sefaz.js'
 import { danfePdf, eventoPdf } from './_nfe/danfe.js'
+import { pedidoPdf } from './_nfe/pedido.js'
 
 export const config = { maxDuration: 60 }
 
@@ -205,6 +206,20 @@ const ACOES = {
   async xml(b, u) {
     const nota = ok(await u.db.from('notas_fiscais').select('chave, xml, status').eq('id', b.nota_id).single())
     return { nome: `${nota.chave}-nfe.xml`, xml: (nota.xml.startsWith('<?xml') ? '' : '<?xml version="1.0" encoding="UTF-8"?>') + nota.xml }
+  },
+
+  // pedido de venda (PDF) a partir de uma previsão de despesca
+  async pedido(b, u) {
+    const previsao = await u.db.from('previsoes_despesca').select('*').eq('id', b.previsao_id).maybeSingle().then(ok)
+    if (!previsao) throw erro('Previsão ainda não chegou ao servidor: envie os lançamentos (botão Online) e tente de novo.')
+    const [cliente, ciclo, produto, cfg] = await Promise.all([
+      previsao.cliente_id ? u.db.from('clientes').select('*').eq('id', previsao.cliente_id).maybeSingle().then(ok) : null,
+      u.db.from('ciclos').select('codigo, viveiros(codigo)').eq('id', previsao.ciclo_id).maybeSingle().then(ok),
+      u.db.from('produtos_fiscais').select('descricao').eq('ativo', true).order('codigo').limit(1).maybeSingle().then(ok),
+      lerConfig(u.db),
+    ])
+    const pdf = await pedidoPdf({ previsao, cliente, viveiro: ciclo?.viveiros?.codigo, produto, cfg })
+    return { nome: `Pedido-${String(previsao.numero ?? '').padStart(4, '0')}${cliente ? '-' + cliente.nome.split(' ')[0] : ''}.pdf`, pdf_base64: pdf.toString('base64') }
   },
 
   // comprovante de evento (carta de correção ou cancelamento): PDF ou XML

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react'
 import {
   carregarCadastro, listarLancamentos, adicionarLancamento, excluirLancamento, uuid,
   sincronizar, getOperador, setOperador, hoje, agora, MODO_DEMO, resetarDemo, supabase,
-  emailDoLogin, normalizaLogin, sair, equipe, precoTabela, kgPadrao, PLANO_PADRAO,
+  emailDoLogin, normalizaLogin, sair, equipe, precoTabela, kgPadrao, PLANO_PADRAO, nfe, baixarArquivo,
 } from './data'
 import Painel from './Painel'
 import Registros from './Registros'
@@ -1729,6 +1729,7 @@ function ListaPrevisoes({ previsoes, viveiros, clientes, onNova, onLancar, onCan
             {diasCult != null && <small>{diasCult} dias de cultivo na data{diasCult >= 110 ? ' — acima de 110 dias' : ''}</small>}
             <div className="prev-acoes">
               <button type="button" className="primario" onClick={() => onLancar(p)}>Lançar despesca</button>
+              <BotaoPedido p={p} />
               <button type="button" className="excluir" onClick={() => (cancelar === p.id ? onCancelar(p) : setCancelar(p.id))}>
                 {cancelar === p.id ? 'Confirmar cancelamento' : 'Cancelar'}</button>
             </div>
@@ -1738,6 +1739,25 @@ function ListaPrevisoes({ previsoes, viveiros, clientes, onNova, onLancar, onCan
     </ul>
     <button type="button" className="primario" onClick={onNova}>+ Nova previsão de despesca</button>
   </>)
+}
+
+// Pedido de venda em PDF (gerado no servidor a partir da previsão gravada)
+function BotaoPedido({ p }) {
+  const [estado, setEstado] = useState(null)
+  if (MODO_DEMO) return null
+  const gerar = async () => {
+    setEstado('gerando')
+    try {
+      const r = await nfe('pedido', { previsao_id: p.id })
+      const bin = Uint8Array.from(atob(r.pdf_base64), (c) => c.charCodeAt(0))
+      baixarArquivo(r.nome, new Blob([bin], { type: 'application/pdf' }))
+      setEstado(null)
+    } catch (e) { setEstado(e.message) }
+  }
+  return <>
+    <button type="button" className="mais" disabled={estado === 'gerando'} onClick={gerar}>{estado === 'gerando' ? 'Gerando…' : `📄 Pedido${p.numero ? ' nº ' + p.numero : ''} (PDF)`}</button>
+    {estado && estado !== 'gerando' && <small className="aviso-sem-plano">{estado}</small>}
+  </>
 }
 
 function FormPrevisao({ viveiros, clientes, onSalvar, tabela }) {

@@ -291,6 +291,9 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   "Lançar despesca" (preenche kg e peso e liga `previsao_id`) e "Cancelar". Cartão do viveiro mostra "Despesca prev.".
   Banco: despesca com `previsao_id` marca a previsão como **realizada**; despesca total/perda cancela as outras abertas.
   **Clientes e previsões têm preço: só o gestor lê (RLS)**.
+  **Pedido de venda em PDF** (01/12/2026, pedido do Antônio): botão "📄 Pedido nº N (PDF)" em cada previsão (ação `pedido` do servidor
+  `api/nfe.js` → `api/_nfe/pedido.js`): emitente, nº do pedido (`previsoes_despesca.numero`, identity), data, previsão de entrega, viveiro, cliente
+  com dados fiscais, produto, kg estimado, peso médio, camarões/kg, preço/kg, valor, observações, aviso de que fatura pelo peso real, assinaturas.
 - **Sobrevivência estimada**: vale a **mais recente** entre o **Plano de ração** (`planos_racao.sobrevivencia_est`) e a
   tabela `estimativas_sobrevivencia` (estimativa avulsa; usada na carga do Meu Pescado). **Biomassa esperada =
   PL povoadas × sobrevivência estimada × peso da última biometria (peso total)** − já despescado (definição do Antônio).

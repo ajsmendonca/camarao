@@ -559,3 +559,4 @@ section .secao { margin-top: 6px; }
 .nf-ev { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; border-top: 1px solid var(--linha); padding-top: 8px; }
 .nf-ev:first-of-type { border-top: 0; padding-top: 0; }
 .nf-ev-bt { display: flex; gap: 6px; } .nf-ev-bt button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--linha); background: #fff; font-weight: 600; }
+.prev-acoes .mais, .prev-acoes small { grid-column: 1 / -1; }
