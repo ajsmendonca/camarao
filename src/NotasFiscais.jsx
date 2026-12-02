@@ -7,7 +7,16 @@ import { supabase, MODO_DEMO, nfe, baixarArquivo } from './data'
 const fmt = (n, d = 2) => n == null || Number.isNaN(Number(n)) ? '–'
   : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
 const reais = (n) => n == null ? '–' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const num = (s) => { if (s === '' || s == null) return null; const n = Number(String(s).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : NaN }
+// número digitado ou vindo do banco: 1.234,56 / 1234,56 / 0,1 / 0.1 / número (o ponto só é milhar quando há vírgula ou grupos de 3 dígitos)
+const num = (s) => {
+  if (s === '' || s == null) return null
+  if (typeof s === 'number') return Number.isFinite(s) ? s : NaN
+  let t = String(s).trim()
+  if (t === '') return null
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.')
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '')
+  const n = Number(t); return Number.isFinite(n) ? n : NaN
+}
 const txt = (n) => (n == null ? '' : String(n).replace('.', ','))
 const dataBR = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 const so = (s) => String(s ?? '').replace(/\D/g, '')
@@ -471,7 +480,7 @@ function EmitenteForm({ cfg, admin, onAlterado }) {
     if (amb === 1 && cfg.ambiente !== 1 && !confProd) return setConfProd(true)
     setMsg(null)
     const pad = { ...p, ind_pres: Number(p.ind_pres ?? 0), mod_frete: Number(p.mod_frete ?? 1), ibscbs: p.ibscbs !== false && p.ibscbs !== 'false' }
-    for (const k of ['p_ibs_uf', 'p_ibs_mun', 'p_cbs']) { const n = num(String(p[k] ?? '0')); if (Number.isNaN(n) || n < 0) return setMsg({ ok: false, texto: 'Alíquota de IBS/CBS inválida' }); pad[k] = n ?? 0 }
+    for (const k of ['p_ibs_uf', 'p_ibs_mun', 'p_cbs']) { const n = num(p[k] ?? 0); if (Number.isNaN(n) || n < 0) return setMsg({ ok: false, texto: 'Alíquota de IBS/CBS inválida' }); pad[k] = n ?? 0 }
     const { error } = await supabase.from('nfe_config').update({ emitente: { ...e, crt: Number(e.crt || 3) }, padroes: pad,
       resp_tecnico: rt.cnpj ? rt : null, ambiente: amb, serie: Number(serie), proximo_numero: Number(prox), atualizado_em: new Date().toISOString() }).eq('id', 1)
     if (error) return setMsg({ ok: false, texto: 'Não foi possível salvar: ' + error.message })
