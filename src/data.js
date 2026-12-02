@@ -298,7 +298,7 @@ export async function carregarPainel(cad) {
     agua: ag.data.map((r) => ({ ...r, od: n(r.od), ph: n(r.ph), temperatura: n(r.temperatura) })),
     retiradas: ret.data,
     encerrados: juntaFinanceiro(enc.data, fin.data),
-    custos: Object.fromEntries((cus.data || []).map((c) => [c.ciclo_id, Object.fromEntries(Object.entries(c).map(([k, v]) => [k, ['ciclo_id', 'codigo', 'viveiro', 'status'].includes(k) ? v : Number(v)]))])),
+    custos: Object.fromEntries((cus.data || []).map((c) => [c.ciclo_id, Object.fromEntries(Object.entries(c).map(([k, v]) => [k, ['ciclo_id', 'codigo', 'viveiro', 'status', 'sem_preco_produtos', 'aguardando_nota', 'custo_provisorio'].includes(k) ? v : Number(v)]))])),
     notas: (notas.data || []).map((x) => ({ ...x, valor: Number(x.valor) })),
     destinos: Object.fromEntries((dest.data || []).map((d) => [d.apresentame_id, d])),
     entradasNota: ent.data || [],

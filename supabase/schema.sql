@@ -1075,3 +1075,125 @@ drop policy if exists "recebimentos_ver" on storage.objects;
 create policy "recebimentos_ver" on storage.objects for select to authenticated using (bucket_id = 'recebimentos' and eh_gestor());
 -- um recebimento (uma nota) pode ter vários itens: todos com o mesmo recebimento_id, NF, fornecedor e foto
 alter table estoque_movimentos add column if not exists recebimento_id uuid;
+
+-- =====================================================================
+-- Custo médio MÓVEL por data (02/12/2026, decidido com o Antônio). Substitui o preço médio único e retroativo.
+-- Por produto, em ordem de data: entrada com valor → soma quantidade e valor e recalcula a média; consumo → sai à média
+-- vigente no dia; recebimento ainda sem nota → entra à média vigente (não muda a média) até a nota ser ligada; quando a nota é
+-- ligada, o recebimento passa a valer pelo valor dela NA DATA EM QUE CHEGOU, e o recálculo só afeta o que veio depois.
+-- Saldo inicial (Meu Pescado) = custo_inicial; consumos anteriores a ele (histórico, consumo_anterior) usam esse preço.
+-- Histórico/consumo_anterior/ração fora_estoque não mexem no saldo (o saldo inicial já os descontou). Ajuste negativo
+-- (perda de contagem) sai à média do dia e vai para o rateio; ajuste positivo entra à média do dia.
+create or replace function custo_estoque_movel()
+returns table (produto_id uuid, data date, tipo text, ciclo_id uuid, ref_id text, quantidade numeric, custo_unit numeric, conta_custo boolean)
+language plpgsql stable security invoker set search_path = public as $$
+declare
+  p record; e record;
+  q numeric; v numeric; qnp numeric; med numeric;
+begin
+  for p in select id, custo_inicial from produtos loop
+    q := 0; v := 0; qnp := 0; med := p.custo_inicial;
+    for e in
+      select * from (
+        select m.data, case when m.documento = 'Saldo inicial' then 0 when m.quantidade > 0 then 1 else 3 end ord, null::time hora, m.criado_em,
+               case when m.documento = 'Saldo inicial' then 'saldo_inicial' when m.tipo = 'entrada' then 'entrada' else 'ajuste' end tp,
+               null::uuid cid, m.id::text rid, m.quantidade qt, m.valor vl, true baixa, false conta
+        from estoque_movimentos m where m.produto_id = p.id
+        union all select r.data, 2, r.hora, r.criado_em, 'racao', r.ciclo_id, r.id::text, r.kg, null, not r.fora_estoque, true from racao r where r.produto_id = p.id
+        union all select b.data, 2, b.hora, b.criado_em, 'bandeja', b.ciclo_id, b.id::text, b.kg_bandejas, null, true, true from bandeja_colocacoes b where b.produto_id = p.id
+        union all select a.data, 2, a.hora, a.criado_em, 'insumo', a.ciclo_id, a.id::text, a.quantidade, null, true, true from aplicacoes_insumos a where a.produto_id = p.id
+        union all select coalesce(c.data_ref, '1900-01-01'), 2, null, c.criado_em, 'consumo_anterior', c.ciclo_id, c.id::text, c.quantidade, null, false, true from consumo_anterior c where c.produto_id = p.id
+        union all select o.data, 2, o.hora, o.criado_em, 'povoamento', o.ciclo_id, o.id::text, o.pl_quantidade, null, true, o.preco_milheiro is null from povoamentos o where o.produto_id = p.id
+      ) x order by x.data, x.ord, x.hora nulls first, x.criado_em
+    loop
+      if e.ord = 0 then                                   -- saldo inicial
+        if p.custo_inicial is not null then q := q + e.qt; v := v + e.qt * p.custo_inicial; else qnp := qnp + e.qt; end if;
+        if q > 0 then med := v / q; end if;
+        return query select p.id, e.data, e.tp, e.cid, e.rid, e.qt, p.custo_inicial, false;
+      elsif e.ord = 1 then                                -- entrada / ajuste positivo
+        if e.vl is not null then q := q + e.qt; v := v + e.vl; med := v / q;
+        elsif med is not null then q := q + e.qt; v := v + e.qt * med;
+        else qnp := qnp + e.qt; end if;
+        return query select p.id, e.data, e.tp, e.cid, e.rid, e.qt, case when e.vl is not null then e.vl / e.qt else med end, false;
+      else                                                -- consumo (2) ou perda de contagem (3)
+        return query select p.id, e.data, e.tp, e.cid, e.rid, abs(e.qt), med, e.conta;
+        if e.baixa then
+          if med is not null and q > 0 then
+            q := q - abs(e.qt); v := v - abs(e.qt) * med;
+            if q <= 0 then qnp := greatest(qnp + q, 0); q := 0; v := 0; end if;
+          else qnp := greatest(qnp - abs(e.qt), 0); end if;
+        end if;
+      end if;
+    end loop;
+    return query select p.id, current_date, 'saldo'::text, null::uuid, null::text, q + qnp, med, false;
+  end loop;
+end $$;
+grant execute on function custo_estoque_movel() to authenticated;
+
+-- preço médio ATUAL (o da última movimentação) — Estoque e notas; mesmas colunas de antes
+create or replace view vw_preco_medio with (security_invoker = true) as
+select p.id as produto_id, p.nome, p.categoria, p.unidade, p.custo_inicial,
+  coalesce(si.q, 0) as qtd_inicial, coalesce(e.q, 0) as qtd_notas, coalesce(e.v, 0) as valor_notas,
+  s.custo_unit as preco_medio
+from produtos p
+left join (select produto_id, sum(quantidade) q from estoque_movimentos where tipo = 'ajuste' and documento = 'Saldo inicial' group by produto_id) si on si.produto_id = p.id
+left join (select produto_id, sum(quantidade) q, sum(valor) v from estoque_movimentos where tipo = 'entrada' and valor is not null group by produto_id) e on e.produto_id = p.id
+left join (select * from custo_estoque_movel() where tipo = 'saldo') s on s.produto_id = p.id;
+
+-- rateio: perdas de contagem a preço médio do dia da contagem
+create or replace view vw_custo_rateio with (security_invoker = true) as
+with itens as (
+  select apresentame_id::text as item, data_ref, valor, provisoria from vw_notas_rateio
+  union all
+  select m.ref_id, m.data, m.quantidade * m.custo_unit, false
+  from custo_estoque_movel() m join estoque_movimentos em on em.id::text = m.ref_id
+  where m.tipo = 'ajuste' and em.quantidade < 0 and m.custo_unit is not null
+), abertos as (
+  select i.item, i.valor, i.provisoria, c.id as ciclo_id, v.area_ha, sum(v.area_ha) over (partition by i.item) as area_total
+  from itens i
+  join ciclos c on c.status <> 'cancelado' and c.data_inicio <= i.data_ref and (c.data_fim is null or c.data_fim >= i.data_ref)
+  join viveiros v on v.id = c.viveiro_id
+)
+select ciclo_id, sum(valor * area_ha / area_total) as rateio,
+       sum(case when provisoria then valor * area_ha / area_total else 0 end) as rateio_provisorio
+from abertos group by ciclo_id;
+
+-- custo por ciclo com o custo móvel; custo_provisorio = há recebimento sem nota (de produto que o ciclo usou depois da chegada)
+create or replace view vw_custo_ciclo with (security_invoker = true) as
+with mov as (select * from custo_estoque_movel() where ciclo_id is not null),
+pend as (   -- recebimentos/entradas sem valor (aguardando nota)
+  select em.produto_id, em.data from estoque_movimentos em where em.tipo = 'entrada' and em.valor is null
+),
+prov as (
+  select m.ciclo_id, string_agg(distinct pr.nome, ', ') as produtos
+  from mov m join pend on pend.produto_id = m.produto_id and pend.data <= m.data and m.conta_custo
+  join produtos pr on pr.id = m.produto_id group by m.ciclo_id
+)
+select c.id as ciclo_id, c.codigo, v.codigo as viveiro, c.status,
+  coalesce(m.racao, 0) as racao, coalesce(m.insumos, 0) as insumos,
+  coalesce(m.pl, 0) + coalesce(pl.com_preco, 0)
+    + coalesce(pl.sem_produto, 0) * (select (valor #>> '{}')::numeric from configuracoes where chave = 'preco_pl_milheiro') / 1000 as pos_larva,
+  coalesce(r.rateio, 0) as comum, coalesce(r.rateio_provisorio, 0) as comum_provisorio,
+  coalesce(d.direto, 0) as direto,
+  coalesce(m.sem_preco, 0) as qtd_sem_preco,
+  m.sem_preco_produtos,
+  (pv.ciclo_id is not null) as custo_provisorio,
+  pv.produtos as aguardando_nota
+from ciclos c join viveiros v on v.id = c.viveiro_id
+left join (
+  select mv.ciclo_id,
+    sum(case when pr.categoria = 'racao' then mv.quantidade * mv.custo_unit end) as racao,
+    sum(case when pr.categoria not in ('racao','pos_larva') then mv.quantidade * mv.custo_unit end) as insumos,
+    sum(case when pr.categoria = 'pos_larva' then mv.quantidade * mv.custo_unit end) as pl,
+    sum(case when mv.custo_unit is null then mv.quantidade end) as sem_preco,
+    string_agg(distinct case when mv.custo_unit is null then pr.nome end, ', ') as sem_preco_produtos
+  from mov mv join produtos pr on pr.id = mv.produto_id where mv.conta_custo group by mv.ciclo_id
+) m on m.ciclo_id = c.id
+left join (select ciclo_id,
+             sum(case when preco_milheiro is not null then pl_quantidade * preco_milheiro / 1000 end) com_preco,
+             sum(case when produto_id is null and preco_milheiro is null then pl_quantidade end) sem_produto
+           from povoamentos group by ciclo_id) pl on pl.ciclo_id = c.id
+left join vw_custo_rateio r on r.ciclo_id = c.id
+left join prov pv on pv.ciclo_id = c.id
+left join (select d.ciclo_id, sum(f.valor) direto from financeiro_destino d join financeiro_lancamentos f on f.apresentame_id = d.apresentame_id
+           where d.destino = 'ciclo' group by d.ciclo_id) d on d.ciclo_id = c.id;

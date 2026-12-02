@@ -79,6 +79,15 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      (R$ 70.152 ≈ consumo desde 14/10 + estoque de 24/11) e 2 de larva (PL do V02/V07) → `ja_no_estoque`; aditivos e
      probiótico INNUTRI (R$ 1.840, não controlados no estoque) → `rateio`. Custo dos ciclos abertos caiu de ≈ R$ 230 mil
      para ≈ R$ 158,5 mil, sem provisório. Notas novas de ração (depois de 24/11) → "Entrada no estoque".
+   - **Custo médio MÓVEL por data (02/12/2026, decidido com o Antônio)** — substituiu o preço médio único (que era retroativo: uma nota nova
+     mudava o custo até de ciclos já fechados). Função `custo_estoque_movel()` (plpgsql, security invoker): por produto, em ordem de data,
+     entrada com valor recalcula a média; consumo sai à média do dia; recebimento sem nota entra à média do dia (não muda a média) e, ao ligar a
+     nota, vale pelo valor dela **na data da chegada** — só o consumo posterior é recalculado; saldo inicial = `custo_inicial` (consumos anteriores,
+     histórico e `consumo_anterior` usam esse preço e não baixam o saldo); perda de contagem sai à média do dia (rateio). `vw_preco_medio` (mesmas
+     colunas) = média atual; `vw_custo_rateio` e `vw_custo_ciclo` usam a função. `vw_custo_ciclo` ganhou `custo_provisorio`/`aguardando_nota`
+     (há entrada sem valor de produto que o ciclo consumiu depois da chegada) e `sem_preco_produtos`. Financeiro mostra o selo **provisório** e
+     avisos (aguardando nota; consumo sem preço). Aplicado em produção em 02/12/2026: custos dos ciclos abertos idênticos aos de antes (nenhuma
+     nota ligada ao estoque ainda). Por isso **não** se congela o custo na despesca: o ciclo fica "provisório" até as notas chegarem.
    - Falta: receitas (vendas lançadas no Apresenta.me ligadas à despesca) → resultado real dos novos ciclos.
    Decidido em 24/11/2026:
    - Empresa: **Barra Maricultura LTDA (business_id 1754)**; hoje todas as despesas vão no centro de custo

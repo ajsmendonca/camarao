@@ -26,7 +26,8 @@ export function CustosViveiros({ viveiros, custos, primeiraNota }) {
         <tbody>{linhas.map(({ v, c }) => {
           const t = custoTotal(c)
           return (
-            <tr key={v.id}><td><b>{v.codigo}</b> <small className="fonte">{v.emCultivo ? `${v.dias} d` : 'prep.'}</small></td>
+            <tr key={v.id}><td><b>{v.codigo}</b> <small className="fonte">{v.emCultivo ? `${v.dias} d` : 'prep.'}</small>
+              {c.custo_provisorio && <span className="selo-prov" title={`Aguardando nota do Apresenta.me: ${c.aguardando_nota}`}>provisório</span>}</td>
               <td className="n">{reais(c.racao)}</td><td className="n">{reais(c.insumos)}</td><td className="n">{reais(c.pos_larva)}</td>
               <td className="n">{reais(c.comum)}</td><td className={`n ${c.comum_provisorio > 0 ? 'prov' : ''}`}>{c.comum_provisorio > 0 ? reais(c.comum_provisorio) : '–'}</td>
               <td className="n">{c.direto ? reais(c.direto) : '–'}</td><td className="n"><b>{reais(t)}</b></td>
@@ -37,7 +38,18 @@ export function CustosViveiros({ viveiros, custos, primeiraNota }) {
           <td className="n">{reais(soma('comum'))}</td><td className="n prov">{soma('comum_provisorio') ? reais(soma('comum_provisorio')) : '–'}</td>
           <td className="n">{reais(soma('direto'))}</td><td className="n"><b>{reais(tot)}</b></td><td /></tr></tfoot>
       </table></div>
-      <p className="p-nota">Ração e insumos = consumo do ciclo × preço médio (Meu Pescado no saldo inicial + notas ligadas a entradas de estoque).
+      {(() => {
+        const avisos = linhas.filter(({ c }) => c.custo_provisorio || c.qtd_sem_preco > 0)
+        return avisos.length > 0 && (
+          <ul className="p-avisos-custo">{avisos.map(({ v, c }) => (
+            <li key={v.id}><b>{v.codigo}</b>:{' '}
+              {c.custo_provisorio && <>custo provisório — usou mercadoria recebida que ainda aguarda a nota do Apresenta.me ({c.aguardando_nota}). </>}
+              {c.qtd_sem_preco > 0 && <>{c.qtd_sem_preco.toLocaleString('pt-BR')} de consumo <b>sem preço</b> ({c.sem_preco_produtos}): produto que ainda não teve nota ligada — fica sem custo até ligar.</>}
+            </li>))}</ul>)
+      })()}
+      <p className="p-nota">Ração e insumos = consumo do ciclo × <b>custo médio móvel</b>: a média é recalculada a cada entrada, na data em que a
+        mercadoria chegou, e o consumo de cada dia usa a média daquele dia (saldo inicial do Meu Pescado + notas ligadas às entradas).
+        Recebimento sem nota entra à média do dia; quando a nota é ligada, só o consumo depois da chegada é recalculado.
         Pós-larva = PL × preço do milheiro. Comum = despesas do Apresenta.me rateadas por hectare entre os ciclos abertos na data
         (sem o centro Investimento){primeiraNota ? `; o Apresenta.me tem despesas a partir de ${dataBR(primeiraNota)}` : ''}.
         <b> Provisório</b> = notas de ração, larva ou insumos ainda não classificadas (abaixo) — entram no rateio até serem classificadas.</p>
