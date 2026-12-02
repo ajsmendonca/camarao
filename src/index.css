@@ -573,3 +573,4 @@ section .secao { margin-top: 6px; }
 .p-nota.p-alerta { color: var(--erro); font-weight: 600; }
 .selo-prov { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #fff6dc; color: #7a5a00; font-size: 11px; font-weight: 600; }
 .p-avisos-custo { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: #7a5a00; }
+.painel td.pos { color: var(--ok); } .painel td.neg { color: var(--erro); }

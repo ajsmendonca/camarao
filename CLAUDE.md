@@ -88,6 +88,13 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      (há entrada sem valor de produto que o ciclo consumiu depois da chegada) e `sem_preco_produtos`. Financeiro mostra o selo **provisório** e
      avisos (aguardando nota; consumo sem preço). Aplicado em produção em 02/12/2026: custos dos ciclos abertos idênticos aos de antes (nenhuma
      nota ligada ao estoque ainda). Por isso **não** se congela o custo na despesca: o ciclo fica "provisório" até as notas chegarem.
+   - **Ciclos encerrados — resultado (02/12/2026, pedido do Antônio)**: quadro no Financeiro (`CiclosEncerrados` em Financeiro.jsx) com os ciclos
+     encerrados desde 24/11/2026: dias, despescado, sobrevivência, FCA, **venda** (NF-e autorizada em produção ligada às despescas; sem nota,
+     preço da previsão × kg), custo por grupo (`vw_custo_ciclo`), custo/kg, impostos est. (% configurado), ICMS destacado na NF, resultado e
+     resultado/kg. 1º ciclo: **V05** (14/07–02/12, 113 d de cultivo, 2.786 kg, FCA 1,25, NF 49 R$ 71.043, custo R$ 26.644 = R$ 9,56/kg,
+     resultado est. ≈ R$ 35,2 mil) — despesa comum incompleta (Apresenta.me só a partir de 01/10/2026); ICMS da NF 19% > 13% configurado
+     (confirmar carga real com o contador). **NF 49 (1ª em produção) autorizada em 02/12/2026**, após corrigir bug que multiplicava por 10 as
+     alíquotas IBS/CBS ao salvar a configuração (leitura de "0.1").
    - Falta: receitas (vendas lançadas no Apresenta.me ligadas à despesca) → resultado real dos novos ciclos.
    Decidido em 24/11/2026:
    - Empresa: **Barra Maricultura LTDA (business_id 1754)**; hoje todas as despesas vão no centro de custo

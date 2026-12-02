@@ -2,7 +2,7 @@
 // O coletor de campo (App.jsx) continua sendo o app do celular, enxuto e offline.
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { carregarPainel, hoje, MODO_DEMO, salvarConfig, supabase, PRECO_PADRAO, PLANO_PADRAO, kgPadrao, urlFotoRecebimento } from './data'
-import { CustosViveiros, NotasApresentame } from './Financeiro'
+import { CustosViveiros, NotasApresentame, CiclosEncerrados } from './Financeiro'
 import { TabelaPreco, Impostos } from './Painel'
 
 const fmt = (n, d = 1) => n == null || Number.isNaN(n) ? '–'
@@ -355,6 +355,7 @@ export function PaginaFinanceiro({ cad, viveiros, produtos, online, onAlterado }
       {!online && !MODO_DEMO && <p className="p-erro">Sem internet: o financeiro precisa de sinal.</p>}
       {!serie && !erro && (online || MODO_DEMO) && <p className="p-vazio">Carregando…</p>}
       {serie && <CustosViveiros viveiros={viveiros} custos={serie.custos || {}} primeiraNota={primeiraNota} />}
+      {serie && !serie.demo && <CiclosEncerrados impostoPct={Number(cad.config?.imposto_venda?.pct ?? 0)} online={online} />}
       {serie && !serie.demo && <NotasApresentame notas={serie.notas} destinos={serie.destinos} entradasNota={serie.entradasNota} recebimentos={serie.recebimentos}
         viveiros={viveiros} produtos={produtos} usuario={cad.nome} onAlterado={async () => { await carregar(); onAlterado?.() }} />}
     </div>
