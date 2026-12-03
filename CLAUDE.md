@@ -22,7 +22,9 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   **Acompanhamento do campo** (`src/Acompanhamento.jsx`; lê do banco, filtro por viveiro e período 7/15/30/90 dias/ciclo; formulário de
   lançamento ao lado): **Ração** (resumo por viveiro: plano, hoje, % do plano, tratos, ontem, média 7 d, bandejas, consumida, FCA;
   matriz dia × viveiro do colocado com letra Z/P/M das bandejas; por viveiro: gráfico colocado × consumido, bandejas e tratos),
-  **Biometria** (resumo, ganho g/sem, curva de crescimento de todos, lista), **Água** (última leitura, OD mínimo, gráfico por parâmetro,
+  **Biometria** (resumo, ganho g/sem, curva de crescimento de todos, lista; **📋 Copiar texto para WhatsApp** (03/12/2026, pedido do Antônio):
+  por viveiro em cultivo (ou o do filtro) dias de cultivo, última biometria (data e peso), crescimento da semana (g/sem contra a biometria de
+  ~7 dias antes) e biomassa esperada com a sobrevivência, e o total; `TextoWhatsApp` em Acompanhamento.jsx), **Água** (última leitura, OD mínimo, gráfico por parâmetro,
   lista com fora da faixa em vermelho), **Ocorrências** (mortalidade e % das PL, por tipo, lista), **Insumos** (matriz produto × viveiro, lista).
   Painel · Viveiros e ciclos (tabela de todos + formulário do escolhido) · Plano de ração (**todos os viveiros lado a lado,
   editável**: sobrevivência, ração, kg/dia, ±%, tratos, vale a partir de, recado; salva só as linhas alteradas; mesmo nº
@@ -95,6 +97,9 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      resultado est. ≈ R$ 35,2 mil) — despesa comum incompleta (Apresenta.me só a partir de 01/10/2026); ICMS da NF 19% > 13% configurado
      (confirmar carga real com o contador). **NF 49 (1ª em produção) autorizada em 02/12/2026**, após corrigir bug que multiplicava por 10 as
      alíquotas IBS/CBS ao salvar a configuração (leitura de "0.1").
+   - **Painel › histórico de ciclos encerrados (03/12/2026)**: `vw_ciclo_financeiro_historico` agora junta, além do Meu Pescado
+     (`vendas_historico`), os ciclos encerrados no sistema (origem 'Sistema'): faturamento = NF-e autorizadas das despescas (sem nota: previsão),
+     custo = `vw_custo_ciclo`, resultado = faturamento − impostos (%) − custo. O V05 aparece com R$ 71.043 / R$ 26.644 / R$ 35.163.
    - Falta: receitas (vendas lançadas no Apresenta.me ligadas à despesca) → resultado real dos novos ciclos.
    Decidido em 24/11/2026:
    - Empresa: **Barra Maricultura LTDA (business_id 1754)**; hoje todas as despesas vão no centro de custo

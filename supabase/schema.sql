@@ -1197,3 +1197,30 @@ left join vw_custo_rateio r on r.ciclo_id = c.id
 left join prov pv on pv.ciclo_id = c.id
 left join (select d.ciclo_id, sum(f.valor) direto from financeiro_destino d join financeiro_lancamentos f on f.apresentame_id = d.apresentame_id
            where d.destino = 'ciclo' group by d.ciclo_id) d on d.ciclo_id = c.id;
+
+-- Histórico financeiro por ciclo (03/12/2026): além do Meu Pescado (vendas_historico), os ciclos encerrados neste sistema —
+-- faturamento = NF-e autorizadas (produção) das despescas (sem nota: preço da previsão × kg), custo = vw_custo_ciclo,
+-- resultado = faturamento − impostos (% configurado) − custo. Mesmas colunas de antes.
+create or replace view vw_ciclo_financeiro_historico with (security_invoker = true) as
+select d.ciclo_id, sum(h.faturamento) as faturamento, sum(h.custo) as custo, sum(h.resultado) as resultado,
+       string_agg(distinct cl.nome, ', ') as clientes, string_agg(distinct h.nota_fiscal, ', ') as notas, min(h.origem) as origem
+from vendas_historico h join despescas d on d.id = h.despesca_id left join clientes cl on cl.id = h.cliente_id
+group by d.ciclo_id
+union all
+select v.ciclo_id, v.faturamento, cc.racao + cc.insumos + cc.pos_larva + cc.comum + cc.direto,
+       v.faturamento * (1 - coalesce((select (valor ->> 'pct')::numeric from configuracoes where chave = 'imposto_venda'), 0) / 100)
+         - (cc.racao + cc.insumos + cc.pos_larva + cc.comum + cc.direto),
+       v.clientes, v.notas, 'Sistema'
+from (
+  select d.ciclo_id,
+         sum(coalesce(nf.valor, p.preco_kg_prev * d.biomassa_kg)) as faturamento,
+         string_agg(distinct coalesce(nf.cliente, cl.nome), ', ') as clientes,
+         string_agg(distinct nf.numeros, ', ') as notas
+  from despescas d
+  left join (select despesca_id, sum(valor_total) valor, string_agg(numero::text, ', ') numeros, min(destinatario ->> 'nome') cliente
+             from notas_fiscais where status = 'autorizada' and ambiente = 1 group by despesca_id) nf on nf.despesca_id = d.id
+  left join previsoes_despesca p on p.id = d.previsao_id
+  left join clientes cl on cl.id = p.cliente_id
+  where not exists (select 1 from vendas_historico h where h.despesca_id = d.id)
+  group by d.ciclo_id
+) v join vw_custo_ciclo cc on cc.ciclo_id = v.ciclo_id and cc.status = 'encerrado';
