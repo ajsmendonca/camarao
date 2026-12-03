@@ -242,6 +242,8 @@ create table if not exists financeiro_lancamentos (
   atualizado_em    timestamptz not null default now()
 );
 create index if not exists ix_fin_data on financeiro_lancamentos(data);
+-- 03/12/2026: despesas que só existem no Meu Pescado (jul–nov/2026) entram aqui com apresentame_id negativo e origem 'Meu Pescado'
+alter table financeiro_lancamentos add column if not exists origem text not null default 'Apresenta.me';
 create index if not exists ix_fin_plano on financeiro_lancamentos(plano_id);
 create table if not exists integracao_execucoes (
   id          bigserial primary key,

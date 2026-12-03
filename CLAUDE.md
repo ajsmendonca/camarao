@@ -97,12 +97,21 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      encerrados desde 24/11/2026: dias, despescado, sobrevivência, FCA, **venda** (NF-e autorizada em produção ligada às despescas; sem nota,
      preço da previsão × kg), custo por grupo (`vw_custo_ciclo`), custo/kg, impostos est. (% configurado), ICMS destacado na NF, resultado e
      resultado/kg. 1º ciclo: **V05** (14/07–02/12, 113 d de cultivo, 2.786 kg, FCA 1,25, NF 49 R$ 71.043, custo R$ 26.644 = R$ 9,56/kg,
-     resultado est. ≈ R$ 35,2 mil) — despesa comum incompleta (Apresenta.me só a partir de 01/10/2026); ICMS da NF 19% > 13% configurado
+     resultado est. ≈ R$ 35,2 mil; após as despesas do Meu Pescado em 03/12: custo R$ 36.391, resultado ≈ R$ 25,4 mil); ICMS da NF 19% > 13% configurado
      (confirmar carga real com o contador). **NF 49 (1ª em produção) autorizada em 02/12/2026**, após corrigir bug que multiplicava por 10 as
      alíquotas IBS/CBS ao salvar a configuração (leitura de "0.1").
    - **Painel › histórico de ciclos encerrados (03/12/2026)**: `vw_ciclo_financeiro_historico` agora junta, além do Meu Pescado
      (`vendas_historico`), os ciclos encerrados no sistema (origem 'Sistema'): faturamento = NF-e autorizadas das despescas (sem nota: previsão),
      custo = `vw_custo_ciclo`, resultado = faturamento − impostos (%) − custo. O V05 aparece com R$ 71.043 / R$ 26.644 / R$ 35.163.
+   - **Despesas do Meu Pescado (03/12/2026, pedido do Antônio)**: o Apresenta.me só tem despesas a partir de out/2026. Do "Fluxo de caixa" do
+     Meu Pescado (01/07–03/12/2026, 159 despesas pagas) entraram **71 lançamentos, R$ 89.839,73** em `financeiro_lancamentos` com
+     `apresentame_id` **negativo** (−1…−71), `origem = 'Meu Pescado'`, centro 765, descrição "[Meu Pescado] …", data = competência = pagamento;
+     vão ao rateio como as notas. Ficaram de fora: ração/larva/insumos (já no custo pelo consumo), retroescavadeira + frete (investimento),
+     gado/vacinas, impostos das NFs de venda e 21 lançamentos que já vieram do Apresenta.me (cruzados por valor/fornecedor/data).
+     Decidido pelo Antônio: entram **salários de jul a nov** (o Apresenta.me não tem a folha, só INSS/FGTS — o escritório deve passar a lançá-la),
+     seguros Geely/Ranger, peças do Gator, ITR e perícia judicial. No Apresenta.me, PIS/COFINS/ICMS/FECOEP de out/2026 e 2 notas de rebanho
+     → `financeiro_destino` = ignorar (o resultado já desconta os impostos estimados). V05: custo R$ 26.644 → R$ 36.391; resultado est.
+     R$ 35.163 → ≈ R$ 25.417. Energia: só há a conta de set/2026 no Meu Pescado e out–nov no Apresenta.me (jul/ago faltam nos dois).
    - Falta: receitas (vendas lançadas no Apresenta.me ligadas à despesca) → resultado real dos novos ciclos.
    Decidido em 24/11/2026:
    - Empresa: **Barra Maricultura LTDA (business_id 1754)**; hoje todas as despesas vão no centro de custo
