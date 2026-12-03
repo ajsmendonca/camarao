@@ -30,7 +30,9 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   Painel · Viveiros e ciclos (tabela de todos + formulário do escolhido) · Plano de ração (**todos os viveiros lado a lado,
   editável**: sobrevivência, ração, kg/dia, ±%, tratos, vale a partir de, recado; salva só as linhas alteradas; mesmo nº
   de tratos → reparte na proporção do plano atual; "detalhar" abre o formulário com divisão manual) · Despescas
-  (previsões e lançamento) · Estoque (tabela com saldo, mínimo, dias pelo plano, **preço médio** e valor + Entrada/Contagem/
+  (previsões e lançamento + tabela **Despescas realizadas** (03/12/2026, pedido do Antônio; `DespescasRealizadas` em App.jsx): viveiro, data, tipo,
+  dias, biomassa, peso, camarões, sobrevivência, FCA, cliente, NF, valor (NF-e autorizada; antigas = faturamento do Meu Pescado; sem nota = previsão),
+  R$/kg, quem lançou, total; filtro 90 dias/6 meses/1 ano/tudo; no coletor (gestor) é a aba "Realizadas") · Estoque (tabela com saldo, mínimo, dias pelo plano, **preço médio** e valor + Entrada/Contagem/
   Produto) · Financeiro (custo dos ciclos abertos + notas do Apresenta.me) · Lançamentos (Histórico/Registros) ·
   Cadastros (clientes, fornecedores, sincronizar) · Configurações (preço de tabela, impostos, **preço da PL sem nota**,
   Equipe (admin), minha senha). Endereço `…/#e-<página>` (ex.: `#e-plano`; o antigo `#painel` vale) sobrevive ao recarregar.

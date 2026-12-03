@@ -352,7 +352,8 @@ export default function App() {
           {pagina === 'ocorrencias' && <PaginaOcorrencias viveiros={viveiros} online={online}><FormOcorrencia viveiros={viveiros} onSalvar={salvar} /></PaginaOcorrencias>}
           {pagina === 'insumos' && <PaginaInsumos viveiros={viveiros} produtos={produtos} online={online}><FormInsumo viveiros={viveiros} insumos={insumos} onSalvar={salvar} /></PaginaInsumos>}
           {pagina === 'despescas' && <div className="painel"><section className="p-bloco e-form e-estreito">
-            <TelaDespesca viveiros={viveiros} clientes={clientes} previsoes={previsoes} onSalvar={salvar} tabela={cad.config.preco_venda} /></section></div>}
+            <TelaDespesca viveiros={viveiros} clientes={clientes} previsoes={previsoes} onSalvar={salvar} tabela={cad.config.preco_venda} semRealizadas /></section>
+            <DespescasRealizadas viveiros={viveiros} /></div>}
           {pagina === 'estoque' && <PaginaEstoque produtos={produtos} viveiros={viveiros} online={online}>
             <TelaEstoque produtos={produtos} viveiros={viveiros} gestor semSaldo onSalvar={salvar} /></PaginaEstoque>}
           {pagina === 'notas' && <NotasFiscais viveiros={viveiros} online={online} admin={admin} />}
@@ -1730,14 +1731,14 @@ function FormDespesca({ viveiros, clientes, inicial, onSalvar }) {
 }
 
 // ---------- Despesca: previsões (pedidos de venda) e lançamento ----------
-function TelaDespesca({ viveiros, clientes, previsoes, onSalvar, tabela }) {
+function TelaDespesca({ viveiros, clientes, previsoes, onSalvar, tabela, semRealizadas }) {
   const [aba, setAba] = useState(previsoes.length ? 'previsoes' : 'despesca')
   const [inicial, setInicial] = useState(null)       // previsão escolhida para lançar a despesca
   const [nova, setNova] = useState(false)
   const salvar = async (tipo, dados, extra) => { await onSalvar(tipo, dados, extra, 'despesca'); setNova(false); setInicial(null); setAba('previsoes') }
   return (
     <div className="form">
-      <Alternar opcoes={[['previsoes', `Previsões${previsoes.length ? ` (${previsoes.length})` : ''}`], ['despesca', 'Lançar despesca']]} valor={aba}
+      <Alternar opcoes={[['previsoes', `Previsões${previsoes.length ? ` (${previsoes.length})` : ''}`], ['despesca', 'Lançar despesca'], ...(semRealizadas ? [] : [['realizadas', 'Realizadas']])]} valor={aba}
         onChange={(a) => { setAba(a); setNova(false); if (a === 'previsoes') setInicial(null) }} />
       {aba === 'previsoes' && (nova
         ? <FormPrevisao viveiros={viveiros} clientes={clientes} onSalvar={salvar} tabela={tabela} />
@@ -1746,7 +1747,96 @@ function TelaDespesca({ viveiros, clientes, previsoes, onSalvar, tabela }) {
             onCancelar={(p) => { const d = { ...p, status: 'cancelada' }; delete d.valor_prev; delete d.criado_em; salvar('previsao', d) }} />)}
       {aba === 'despesca' && <FormDespesca key={inicial?.previsaoId || 'nova'} viveiros={viveiros} clientes={clientes} inicial={inicial}
         onSalvar={(t, d) => onSalvar(t, d, null, 'inicio')} />}
+      {aba === 'realizadas' && <DespescasRealizadas viveiros={viveiros} compacto />}
     </div>
+  )
+}
+
+// Despescas realizadas (03/12/2026, pedido do Antônio): do servidor (precisa de sinal), com cliente, NF e valor.
+// No escritório vira a tabela larga da página Despescas; no coletor (gestor), a aba "Realizadas" em lista.
+export function DespescasRealizadas({ viveiros, compacto }) {
+  const [lista, setLista] = useState(null)
+  const [erro, setErro] = useState(null)
+  const [dias, setDias] = useState(180)
+  useEffect(() => {
+    if (MODO_DEMO) return setLista([])
+    if (!navigator.onLine) return setErro('Sem internet: a lista de despescas precisa de sinal.')
+    const desde = new Date(Date.now() - dias * 864e5).toISOString().slice(0, 10)
+    ;(async () => {
+      try {
+        const d = await supabase.from('despescas').select('id, ciclo_id, data, hora, tipo, biomassa_kg, peso_medio_g, populacao, previsao_id, observacao, lancado_por')
+          .gte('data', desde).order('data', { ascending: false }).order('hora', { ascending: false })
+        if (d.error) throw d.error
+        const cids = [...new Set(d.data.map((x) => x.ciclo_id))], dids = d.data.map((x) => x.id)
+        const pids = d.data.map((x) => x.previsao_id).filter(Boolean)
+        const [res, nf, pv, vh] = await Promise.all([
+          cids.length ? supabase.from('vw_ciclo_resumo').select('ciclo_id, codigo, viveiro, pl_quantidade, data_povoamento, fca, status').in('ciclo_id', cids) : { data: [] },
+          dids.length ? supabase.from('notas_fiscais').select('despesca_id, numero, valor_total, status, destinatario').eq('ambiente', 1).in('status', ['autorizada']).in('despesca_id', dids) : { data: [] },
+          pids.length ? supabase.from('previsoes_despesca').select('id, preco_kg_prev, clientes(nome)').in('id', pids) : { data: [] },
+          dids.length ? supabase.from('vendas_historico').select('despesca_id, faturamento, nota_fiscal, clientes(nome)').in('despesca_id', dids) : { data: [] },
+        ])
+        const e = [res, nf, pv, vh].find((r) => r.error)?.error
+        if (e) throw e
+        setLista(d.data.map((x) => {
+          const c = res.data.find((r) => r.ciclo_id === x.ciclo_id) || {}
+          const notas = nf.data.filter((n) => n.despesca_id === x.id)
+          const p = pv.data.find((r) => r.id === x.previsao_id)
+          const h = vh.data.find((r) => r.despesca_id === x.id)
+          const kg = Number(x.biomassa_kg)
+          const valor = notas.length ? notas.reduce((s, n) => s + Number(n.valor_total), 0) : h ? Number(h.faturamento) : p?.preco_kg_prev ? Number(p.preco_kg_prev) * kg : null
+          return { ...x, kg, viveiro: c.viveiro, codigo: c.codigo, fca: c.status === 'encerrado' && x.tipo !== 'parcial' ? c.fca : null,
+            dias: c.data_povoamento ? Math.round((new Date(x.data) - new Date(c.data_povoamento)) / 864e5) : null,
+            sobrev: c.pl_quantidade && x.populacao ? x.populacao / c.pl_quantidade * 100 : null,
+            cliente: notas[0]?.destinatario?.nome || p?.clientes?.nome || h?.clientes?.nome || null,
+            nf: notas.length ? notas.map((n) => n.numero).join(', ') : h?.nota_fiscal || null,
+            valor, estimado: !notas.length && !h && valor != null }
+        }))
+      } catch (e2) { setErro(e2.message || String(e2)) }
+    })()
+  }, [dias, viveiros.length])
+  const n = (v, d = 0) => (v == null ? '–' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }))
+  const tipoTxt = { parcial: 'Parcial', total: 'Total', perda_total: 'Perda total' }
+  const tot = (lista || []).reduce((a, x) => ({ kg: a.kg + x.kg, v: a.v + (x.valor || 0) }), { kg: 0, v: 0 })
+  const filtro = (
+    <div className="e-acoes">{[[90, '90 dias'], [180, '6 meses'], [365, '1 ano'], [3650, 'Tudo']].map(([d, t]) => (
+      <button key={d} className={dias === d ? 'sel' : ''} onClick={() => { setLista(null); setDias(d) }}>{t}</button>))}</div>
+  )
+  if (erro) return <p className="p-erro">Não foi possível carregar: {erro}</p>
+  if (!lista) return <p className="p-vazio">Carregando…</p>
+  if (MODO_DEMO) return <p className="dica esq">Na demonstração não há despescas gravadas no servidor.</p>
+  if (compacto) return (<>
+    {filtro}
+    {lista.length === 0 && <p className="dica esq">Nenhuma despesca no período.</p>}
+    {lista.map((x) => (
+      <div key={x.id} className="etapa">
+        <b>{x.viveiro} · {dataBR(x.data)} · {tipoTxt[x.tipo] || x.tipo}</b>
+        <span>{n(x.kg)} kg · {n(x.peso_medio_g, 1)} g{x.dias != null ? ` · ${x.dias} dias` : ''}{x.sobrev != null ? ` · sobrev. ${n(x.sobrev, 1)}%` : ''}</span>
+        {(x.cliente || x.valor != null) && <small>{[x.cliente, x.nf && `NF ${x.nf}`, x.valor != null && `R$ ${n(x.valor, 2)}${x.estimado ? ' (previsão)' : ''}`].filter(Boolean).join(' · ')}</small>}
+      </div>))}
+  </>)
+  return (
+    <section className="p-bloco">
+      <h2>Despescas realizadas</h2>
+      {filtro}
+      {lista.length === 0 ? <p className="p-vazio">Nenhuma despesca no período.</p> : (
+        <div className="p-tabela"><table>
+          <thead><tr><th>Viveiro</th><th>Data</th><th>Tipo</th><th className="n">Dias</th><th className="n">Biomassa</th><th className="n">Peso médio</th>
+            <th className="n">Camarões</th><th className="n">Sobrev.</th><th className="n">FCA</th><th>Cliente</th><th>NF</th><th className="n">Valor</th><th className="n">R$/kg</th><th>Lançado por</th></tr></thead>
+          <tbody>{lista.map((x) => (
+            <tr key={x.id}>
+              <td><b>{x.viveiro}</b> <small className="fonte">{x.codigo}</small></td><td>{dataBR(x.data)}</td><td>{tipoTxt[x.tipo] || x.tipo}</td>
+              <td className="n">{x.dias ?? '–'}</td><td className="n">{n(x.kg)} kg</td><td className="n">{n(x.peso_medio_g, 2)} g</td>
+              <td className="n">{n(x.populacao)}</td><td className="n">{x.sobrev != null ? `${n(x.sobrev, 1)}%` : '–'}</td><td className="n">{x.fca != null ? n(x.fca, 2) : '–'}</td>
+              <td>{x.cliente || '–'}</td><td>{x.nf || '–'}</td>
+              <td className="n">{x.valor != null ? `R$ ${n(x.valor, 2)}` : '–'}{x.estimado && <><br /><small className="fonte">pela previsão</small></>}</td>
+              <td className="n">{x.valor != null && x.kg ? n(x.valor / x.kg, 2) : '–'}</td>
+              <td><small>{x.lancado_por || ''}</small></td>
+            </tr>))}</tbody>
+          <tfoot><tr><td><b>Total</b></td><td colSpan={3}>{lista.length} despesca(s)</td><td className="n"><b>{n(tot.kg)} kg</b></td><td colSpan={6} />
+            <td className="n"><b>R$ {n(tot.v, 2)}</b></td><td className="n">{tot.kg ? n(tot.v / tot.kg, 2) : '–'}</td><td /></tr></tfoot>
+        </table></div>)}
+      <p className="p-nota">Valor = notas fiscais autorizadas da despesca; despescas antigas, o faturamento do Meu Pescado; sem nota, preço da previsão × kg.</p>
+    </section>
   )
 }
 
