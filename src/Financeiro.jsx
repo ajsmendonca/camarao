@@ -249,21 +249,27 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
 // ---------- Ciclos encerrados no sistema (desde a carga de 24/11/2026): venda × custo × impostos = resultado ----------
 // Venda: NF-e autorizada (produção) ligada às despescas do ciclo; sem nota, preço da previsão × kg despescado (estimada).
 // Impostos: % configurado (configuracoes.imposto_venda); mostra também o ICMS destacado nas notas.
-// Ícone que baixa o Fechamento do ciclo em PDF (montado no servidor, api/nfe.js ação "fechamento")
-export function BotaoFechamento({ cicloId, rotulo = '📄 PDF', titulo = 'Fechamento do ciclo (PDF)' }) {
+// Ícone de PDF: chama o servidor (api/nfe.js) com a ação e os dados (objeto ou função chamada no clique) e baixa o arquivo
+export function BotaoPdf({ acao, dados, rotulo = '📄 PDF', titulo, className = 'btn-pdf' }) {
   const [estado, setEstado] = useState(null)
-  if (MODO_DEMO || !cicloId) return null
+  if (MODO_DEMO) return null
   const gerar = async (e) => {
     e?.stopPropagation()
     setEstado('gerando')
     try {
-      const r = await nfe('fechamento', { ciclo_id: cicloId })
+      const r = await nfe(acao, typeof dados === 'function' ? dados() : dados)
       const bin = Uint8Array.from(atob(r.pdf_base64), (c) => c.charCodeAt(0))
       baixarArquivo(r.nome, new Blob([bin], { type: 'application/pdf' }))
       setEstado(null)
     } catch (err) { setEstado(err.message); alert('Não foi possível gerar o PDF: ' + err.message) }
   }
-  return <button type="button" className="btn-pdf" title={titulo} disabled={estado === 'gerando'} onClick={gerar}>{estado === 'gerando' ? '…' : rotulo}</button>
+  return <button type="button" className={className} title={titulo} disabled={estado === 'gerando'} onClick={gerar}>{estado === 'gerando' ? 'Gerando…' : rotulo}</button>
+}
+
+// Fechamento do ciclo em PDF (ação "fechamento")
+export function BotaoFechamento({ cicloId, rotulo = '📄 PDF', titulo = 'Fechamento do ciclo (PDF)' }) {
+  if (!cicloId) return null
+  return <BotaoPdf acao="fechamento" dados={{ ciclo_id: cicloId }} rotulo={rotulo} titulo={titulo} />
 }
 
 export function CiclosEncerrados({ impostoPct = 0, online }) {

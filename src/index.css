@@ -581,3 +581,4 @@ section .secao { margin-top: 6px; }
 .btn-pdf { border: 1px solid #c9d6da; background: #fff; color: #0f4c5c; border-radius: 6px; padding: 2px 8px; font-size: .85rem; cursor: pointer; white-space: nowrap; min-height: 0; width: auto; }
 .btn-pdf:hover { background: #eef4f6; }
 .btn-pdf:disabled { opacity: .6; cursor: wait; }
+.btn-pdf.grande { padding: 8px 14px; font-size: 1rem; font-weight: 600; }

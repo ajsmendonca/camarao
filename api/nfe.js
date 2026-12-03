@@ -8,6 +8,8 @@ import { chamar, campo, bloco } from './_nfe/sefaz.js'
 import { danfePdf, eventoPdf } from './_nfe/danfe.js'
 import { pedidoPdf } from './_nfe/pedido.js'
 import { fechamentoPdf } from './_nfe/fechamento.js'
+import { painelPdf } from './_nfe/painel.js'
+import { agoraBR } from './_nfe/pdfbase.js'
 
 export const config = { maxDuration: 60 }
 
@@ -302,6 +304,17 @@ const ACOES = {
       geradoEm: agora.toISOString().slice(0, 16).replace('T', ' ').split(' ').map((s, i) => (i ? s : s.split('-').reverse().join('/'))).join(' '),
     })
     return { nome: `Fechamento-${ciclo.codigo}${aberto ? '-parcial' : ''}.pdf`, pdf_base64: pdf.toString('base64') }
+  },
+
+  // Resumo do Painel em PDF: os números vêm prontos do app (os mesmos da tela); o servidor só monta o documento
+  async painel(b, u) {
+    const d = b.dados
+    if (!d || typeof d !== 'object' || !Array.isArray(d.viveiros)) throw erro('Dados do painel ausentes')
+    if (JSON.stringify(d).length > 2e6) throw erro('Dados do painel grandes demais')
+    const cfg = await lerConfig(u.db)
+    const { geradoEm } = agoraBR()
+    const pdf = await painelPdf({ cfg, d, usuario: u.nome, geradoEm })
+    return { nome: `Painel-${String(d.data || '').slice(0, 10)}.pdf`, pdf_base64: pdf.toString('base64') }
   },
 
   // comprovante de evento (carta de correção ou cancelamento): PDF ou XML

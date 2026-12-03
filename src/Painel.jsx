@@ -3,7 +3,7 @@
 // Custos e notas do Apresenta.me ficam na página Financeiro (Escritorio.jsx).
 import { useEffect, useState, useCallback } from 'react'
 import { carregarPainel, hoje, MODO_DEMO, precoTabela, salvarPrecoTabela, salvarConfig, PRECO_PADRAO } from './data'
-import { custoTotal, BotaoFechamento } from './Financeiro'
+import { custoTotal, BotaoFechamento, BotaoPdf } from './Financeiro'
 
 const fmt = (n, d = 1) => n == null || Number.isNaN(n) ? '–'
   : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -106,10 +106,59 @@ export default function Painel({ cad, viveiros, produtos, previsoes, clientes, o
   const ordem = { critico: 0, atencao: 1, info: 2 }
   alertas.sort((a, b) => ordem[a.nivel] - ordem[b.nivel])
 
+  // ---- dados do PDF (os mesmos números da tela; o servidor só monta o documento)
+  const racao7De = (v) => { const ini = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10); return racaoDe(v).filter((r) => r.data >= ini).reduce((s, r) => s + (Number(r.colocado_kg) || 0), 0) }
+  const dadosPdf = () => {
+    const inicio = new Date(Date.now() - 29 * 864e5)
+    const kgPorRacao = {}
+    cultivo.forEach((v) => { if (v.plano?.produto_id) kgPorRacao[v.plano.produto_id] = (kgPorRacao[v.plano.produto_id] || 0) + (v.plano.kg_dia || 0) })
+    const linhaV = (v) => {
+      if (!v.ciclo) return { codigo: v.codigo, situacao: 'Vazio' }
+      if (!v.emCultivo) return { codigo: v.codigo, situacao: 'Preparação', diasCiclo: v.diasCiclo, custo: custoDe(v) }
+      const pr = precoDe(v), vv = valorVenda(v), c = custoDe(v), r = retDe(v), res = resultadoDe(vv, c)
+      return {
+        codigo: v.codigo, situacao: 'Em cultivo', nivel: v.dias >= 110 ? 'critico' : v.dias > 90 ? 'atencao' : null, dias: v.dias, diasCiclo: v.diasCiclo,
+        plm2: v.pl && v.area_ha ? v.pl / (v.area_ha * 10000) : null, peso: v.ultimaBio?.peso_medio_g ?? null, ganho: ganho(v), sobrev: v.sobrevEst,
+        biomassa: v.biomassaPrevista, preco: pr?.preco ?? null, fontePreco: pr?.fonte, venda: vv, custo: c, resultado: res,
+        consumida: v.racaoConsumida, fca: fcaParcial(v), racao7: serie ? racao7De(v) : null, racaoHoje: v.kgHoje, plano: v.plano?.kg_dia ?? null,
+        bandejas: r ? `${RESULT[r.resultado]} ${dataBR(r.data).slice(0, 5)}` : null, od: aguaDe(v)?.od ?? null,
+        curva: bioDe(v).map((b) => ({ x: diasEntre(v.ciclo.data_povoamento, b.data), y: b.peso_medio_g })),
+        racao30: racaoDe(v).map((d) => ({ i: Math.round((new Date(d.data) - inicio) / 864e5), v: d.colocado_kg })).filter((d) => d.i >= 0 && d.i < 30),
+      }
+    }
+    return { dados: {
+      data: hoje(), inicio30: dataBR(inicio.toISOString()).slice(0, 5),
+      kpis: [
+        ['Viveiros em cultivo', `${cultivo.length} de ${viveiros.length}`, ativos.length > cultivo.length ? `${ativos.length - cultivo.length} em preparação` : 'nenhum em preparação'],
+        ['Biomassa estimada', `${fmt(biomassaTotal, 0)} kg`, semEstimativa ? `${semEstimativa} viveiro(s) sem estimativa` : 'pela sobrevivência estimada'],
+        ['Venda estimada', totalVenda ? reais(totalVenda) : '–', `tabela ${reais2(tabela.base)} a ${fmt(tabela.peso_ref, 0)} g`],
+        ['Custo até hoje', totalCusto ? reais(totalCusto) : '–', 'ciclos em cultivo'],
+        ['Resultado estimado', totalResultado != null ? reais(totalResultado) : '–', `impostos ${fmt(impostoPct, 1)}% = ${reais(totalImposto)}`],
+        ['Ração hoje', `${fmt(racaoHoje, 0)} kg`, racaoPrev ? `de ${fmt(racaoPrev, 0)} kg previstos (${fmt((racaoHoje / racaoPrev) * 100, 0)}%)` : 'sem plano'],
+        ['Despesca em 30 dias', `${fmt(kg30, 0)} kg`, em30.length ? `${em30.length} previsão(ões) · ${reais(r30)}` : 'nenhuma prevista'],
+        ['Ração em estoque', `${fmt(saldoRacao, 0)} kg`, diasRacao != null ? `~${fmt(diasRacao, 0)} dias pelo plano` : '—'],
+      ],
+      viveiros: viveiros.map(linhaV),
+      total: { biomassa: biomassaTotal, venda: totalVenda, custo: totalCusto, resultado: totalResultado, consumida: cultivo.reduce((s, v) => s + (v.racaoConsumida || 0), 0),
+        racao7: serie ? cultivo.reduce((s, v) => s + racao7De(v), 0) : null, racaoHoje, plano: racaoPrev },
+      alertas,
+      previsoes: previsoes.map((p) => ({ data: p.data_prevista, viveiro: viveiros.find((v) => v.ciclo?.id === p.ciclo_id)?.codigo || '?',
+        cliente: clientes.find((c) => c.id === p.cliente_id)?.nome || null, kg: p.biomassa_prev_kg, g: p.peso_medio_prev_g, preco: p.preco_kg_prev,
+        valor: p.preco_kg_prev != null ? p.biomassa_prev_kg * p.preco_kg_prev : null, atrasada: p.data_prevista < hoje() })),
+      estoque: produtos.filter((p) => p.ativo !== false).map((p) => ({ nome: p.nome,
+        saldo: p.categoria === 'pos_larva' ? `${mil(p.saldo)} PL` : `${fmt(p.saldo, 0)} ${p.unidade || ''}`,
+        minimo: p.estoque_minimo != null ? fmt(p.estoque_minimo, 0) : null,
+        dias: kgPorRacao[p.id] ? `~${fmt(Math.max(0, p.saldo) / kgPorRacao[p.id], 0)} dias` : null,
+        nivel: p.saldo <= 0 ? 'critico' : p.estoque_minimo != null && p.saldo < p.estoque_minimo ? 'atencao' : null })),
+      nota: `Biomassa estimada = PL × sobrevivência estimada × último peso. Valor de venda = biomassa × R$/kg (prev. = previsão de despesca; tab. = preço de tabela ${reais2(tabela.base)} a ${fmt(tabela.peso_ref, 0)} g, ± ${reais2(tabela.passo)}/g). Resultado est. = venda − impostos (${fmt(impostoPct, 1)}%) − custo até hoje. FCA parcial = ração consumida ÷ (biomassa estimada + despescada). Ração 7 dias = colocada nos últimos 7 dias. Linhas em amarelo: mais de 90 dias; em vermelho: 110 dias ou mais.`,
+    } }
+  }
+
   return (
     <div className="painel">
       <div className="e-acoes">
         <button onClick={carregar} disabled={!online && !MODO_DEMO}>Atualizar</button>
+        {online && <BotaoPdf acao="painel" dados={dadosPdf} rotulo="📄 PDF do painel" titulo="Resumo do painel em PDF (A4 deitado)" className="btn-pdf grande" />}
         <span className="p-msg">{atualizado ? `Atualizado às ${atualizado.toTimeString().slice(0, 5)}` : ''}{MODO_DEMO ? ' · demonstração (séries de exemplo)' : ''}</span>
       </div>
       {erro && <p className="p-erro">Não foi possível carregar o histórico: {erro}</p>}

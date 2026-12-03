@@ -186,7 +186,12 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   custos × venda × impostos est. → resultado (R$, R$/kg, % da venda, por ha, por dia), ICMS da NF e observações (provisório, despesa comum
   desde a 1ª nota do Apresenta.me). Ciclo aberto sai **"parcial até hoje"** (biomassa esperada; venda pela previsão ou preço de tabela).
   Ícone `BotaoFechamento` (Financeiro.jsx): Viveiros e ciclos (coluna Fechamento), Financeiro › Ciclos encerrados, Despescas realizadas
-  (despesca total) e Painel › ciclo a ciclo (só ciclos do Sistema). Próximos: PDF do Painel (resumo semanal) e ícones nas demais telas.
+  (despesca total) e Painel › ciclo a ciclo (só ciclos do Sistema).
+  2º: **PDF do Painel** (botão "📄 PDF do painel" ao lado de Atualizar; A4 deitado, 2–3 páginas): indicadores, tabela dos viveiros com total,
+  alertas, um quadro por viveiro (curva de crescimento + ração 30 dias com o previsto), previsões de despesca e estoque. Os números vão
+  **prontos do app** (`dadosPdf` em Painel.jsx, as mesmas contas da tela) para a ação `painel` → `api/_nfe/painel.js`, que só monta o PDF.
+  Peças comuns dos relatórios novos em `api/_nfe/pdfbase.js` (`criarPdf`: cabeçalho, titulo, grade, tabela, curva, barras, rodapé);
+  botão genérico `BotaoPdf({ acao, dados })` em Financeiro.jsx. Próximos: ícones nas demais telas (Ração, Biometria, Água, Estoque, Financeiro…).
 
 ## App de campo — como funciona
 - Tudo é salvo primeiro no aparelho (IndexedDB via idb-keyval) e enviado ao Supabase quando há sinal
