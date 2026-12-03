@@ -23,8 +23,9 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   lançamento ao lado): **Ração** (resumo por viveiro: plano, hoje, % do plano, tratos, ontem, média 7 d, bandejas, consumida, FCA;
   matriz dia × viveiro do colocado com letra Z/P/M das bandejas; por viveiro: gráfico colocado × consumido, bandejas e tratos),
   **Biometria** (resumo, ganho g/sem, curva de crescimento de todos, lista; **📋 Copiar texto para WhatsApp** (03/12/2026, pedido do Antônio):
-  por viveiro em cultivo (ou o do filtro) dias de cultivo, última biometria (data e peso), crescimento da semana (g/sem contra a biometria de
-  ~7 dias antes) e biomassa esperada com a sobrevivência, e o total; `TextoWhatsApp` em Acompanhamento.jsx), **Água** (última leitura, OD mínimo, gráfico por parâmetro,
+  no **modelo do Antônio**: `Biometria 03/12/2026` e uma linha por viveiro `Ve-01: 15,08g (92dias)+1,28 - 2.833 kg` (peso, dias de cultivo,
+  ganho desde a biometria anterior pelos pesos arredondados, biomassa esperada); viveiro sem biometria (só o peso do povoamento) não entra;
+  `TextoWhatsApp` em Acompanhamento.jsx), **Água** (última leitura, OD mínimo, gráfico por parâmetro,
   lista com fora da faixa em vermelho), **Ocorrências** (mortalidade e % das PL, por tipo, lista), **Insumos** (matriz produto × viveiro, lista).
   Painel · Viveiros e ciclos (tabela de todos + formulário do escolhido) · Plano de ração (**todos os viveiros lado a lado,
   editável**: sobrevivência, ração, kg/dia, ±%, tratos, vale a partir de, recado; salva só as linhas alteradas; mesmo nº

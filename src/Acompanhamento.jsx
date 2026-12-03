@@ -277,7 +277,7 @@ export function PaginaBiometria({ viveiros, online, children }) {
   const lista = [...bios].sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora))
   return (
     <Moldura {...f} viveiros={viveiros} erro={erro} carregando={!dados && !erro && online && !MODO_DEMO} form={children} tituloForm="Lançar biometria">
-      <TextoWhatsApp vis={vis} simples={simples} ganhoEntre={ganhoEntre} />
+      <TextoWhatsApp vis={vis} simples={simples} />
       <section className="p-bloco">
         <h2>Resumo por viveiro</h2>
         <div className="p-tabela"><table>
@@ -527,26 +527,26 @@ export function LogAlteracoes({ viveiros, online }) {
 }
 
 // ---------- Texto da biometria para WhatsApp (03/12/2026, pedido do Antônio): copiar e colar ----------
-function TextoWhatsApp({ vis, simples, ganhoEntre }) {
+function TextoWhatsApp({ vis, simples }) {
   const [aberto, setAberto] = useState(false)
   const [msg, setMsg] = useState('')
   const kg = (n) => Math.round(n).toLocaleString('pt-BR')
-  const linhas = vis.map((v) => {
+  // modelo do Antônio (03/12/2026): "Ve-01: 15,08g (92dias)+1,28 - 2.833 kg"; ganho = peso atual − biometria anterior;
+  // só viveiros que já fizeram biometria (o peso do povoamento não conta)
+  const comBio = vis.filter((v) => v.ultimaBio && N(v.ultimaBio.peso_medio_g) >= 0.1 && (!v.ciclo.data_povoamento || v.ultimaBio.data > v.ciclo.data_povoamento))
+  const linhas = comBio.map((v) => {
     const b = simples.filter((x) => x.ciclo_id === v.ciclo.id)
     const ult = v.ultimaBio
-    // crescimento da semana: contra a biometria de ~7 dias antes (a mais recente com 6 dias ou mais de diferença); senão a anterior
-    const fim = b[b.length - 1]
-    const ref = fim ? ([...b].reverse().find((x) => diasEntre(x.data, fim.data) >= 6) || (b.length >= 2 ? b[b.length - 2] : null)) : null
-    const g = ref ? ganhoEntre(ref, fim) : null
-    const t = [`*${v.codigo}* · ${v.dias} dias de cultivo`]
-    t.push(ult ? `Biometria: ${dataBR(ult.data).slice(0, 5)} – ${fmt(N(ult.peso_medio_g), 2)} g` : 'Biometria: sem biometria')
-    t.push(`Crescimento da semana: ${g == null ? '–' : `${g >= 0 ? '+' : ''}${fmt(g, 2)} g (${dataBR(ref.data).slice(0, 5)}: ${fmt(N(ref.peso_medio_g), 2)} g)`}`)
-    t.push(`Biomassa esperada: ${v.biomassaPrevista != null ? `${kg(v.biomassaPrevista)} kg` : '–'}${v.sobrevEst != null ? ` (sobrev. ${fmt(v.sobrevEst, 0)}%)` : ''}`)
-    return t.join('\n')
+    const chave = (x) => `${x.data} ${String(x.hora || '').slice(0, 5)}`
+    const ant = [...b].reverse().find((x) => chave(x) < chave(ult)) || null
+    const r2 = (x) => Math.round(N(x) * 100) / 100 // ganho pelos pesos já arredondados, como se faz à mão (7,44 − 7,07 = 0,37)
+    const g = ant ? r2(ult.peso_medio_g) - r2(ant.peso_medio_g) : null
+    const nome = v.codigo.replace(/^V(\d+)/, 'Ve-$1')
+    return `${nome}: ${fmt(N(ult.peso_medio_g), 2)}g (${v.dias}dias)${g == null ? '' : `${g >= 0 ? '+' : ''}${fmt(g, 2)}`}`
+      + (v.biomassaPrevista != null ? ` - ${kg(v.biomassaPrevista)} kg` : '')
   })
-  const total = vis.reduce((s, v) => s + (v.biomassaPrevista || 0), 0)
-  const texto = [`*Biometria – Barra Maricultura*`, dataBR(hoje()), '', linhas.join('\n\n'),
-    ...(vis.length > 1 ? ['', `*Biomassa esperada total: ${kg(total)} kg*`] : [])].join('\n')
+  const dataBio = comBio.reduce((m, v) => (v.ultimaBio.data > m ? v.ultimaBio.data : m), '')
+  const texto = [`Biometria ${dataBR(dataBio || hoje())}`, ...linhas].join('\n')
   const copiar = async () => {
     try { await navigator.clipboard.writeText(texto); setMsg('Copiado! É só colar no WhatsApp.') }
     catch {
@@ -555,7 +555,7 @@ function TextoWhatsApp({ vis, simples, ganhoEntre }) {
     }
     setTimeout(() => setMsg(''), 4000)
   }
-  if (!vis.length) return null
+  if (!comBio.length) return null
   return (
     <section className="p-bloco">
       <div className="e-acoes">
@@ -564,7 +564,7 @@ function TextoWhatsApp({ vis, simples, ganhoEntre }) {
         {msg && <span className="p-msg">{msg}</span>}
       </div>
       {aberto && <textarea id="texto-whatsapp" className="texto-whats" readOnly value={texto} rows={Math.min(30, texto.split('\n').length + 1)} />}
-      <p className="p-nota">Viveiros em cultivo{vis.length === 1 ? ' (o escolhido no filtro)' : ''}. Crescimento da semana = ganho em g/semana em relação à biometria de cerca de 7 dias antes (por peso total).</p>
+      <p className="p-nota">Viveiros em cultivo{vis.length === 1 ? ' (o escolhido no filtro)' : ''}. Formato: viveiro: peso (dias de cultivo) + ganho desde a biometria anterior - biomassa esperada. Viveiro sem biometria não entra.</p>
     </section>
   )
 }
