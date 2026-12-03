@@ -1,6 +1,6 @@
 // Custos por viveiro e classificação das notas do Apresenta.me (painel do escritório; gestor/admin; precisa de sinal).
 import { useState, useEffect } from 'react'
-import { supabase, hoje, urlFotoRecebimento, MODO_DEMO } from './data'
+import { supabase, hoje, urlFotoRecebimento, MODO_DEMO, nfe, baixarArquivo } from './data'
 
 const reais = (n) => n == null ? '–' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 const reais2 = (n) => n == null ? '–' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -249,6 +249,23 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
 // ---------- Ciclos encerrados no sistema (desde a carga de 24/11/2026): venda × custo × impostos = resultado ----------
 // Venda: NF-e autorizada (produção) ligada às despescas do ciclo; sem nota, preço da previsão × kg despescado (estimada).
 // Impostos: % configurado (configuracoes.imposto_venda); mostra também o ICMS destacado nas notas.
+// Ícone que baixa o Fechamento do ciclo em PDF (montado no servidor, api/nfe.js ação "fechamento")
+export function BotaoFechamento({ cicloId, rotulo = '📄 PDF', titulo = 'Fechamento do ciclo (PDF)' }) {
+  const [estado, setEstado] = useState(null)
+  if (MODO_DEMO || !cicloId) return null
+  const gerar = async (e) => {
+    e?.stopPropagation()
+    setEstado('gerando')
+    try {
+      const r = await nfe('fechamento', { ciclo_id: cicloId })
+      const bin = Uint8Array.from(atob(r.pdf_base64), (c) => c.charCodeAt(0))
+      baixarArquivo(r.nome, new Blob([bin], { type: 'application/pdf' }))
+      setEstado(null)
+    } catch (err) { setEstado(err.message); alert('Não foi possível gerar o PDF: ' + err.message) }
+  }
+  return <button type="button" className="btn-pdf" title={titulo} disabled={estado === 'gerando'} onClick={gerar}>{estado === 'gerando' ? '…' : rotulo}</button>
+}
+
 export function CiclosEncerrados({ impostoPct = 0, online }) {
   const [linhas, setLinhas] = useState(null)
   const [erro, setErro] = useState(null)
@@ -299,7 +316,7 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
       <h2>Ciclos encerrados — resultado</h2>
       {erro && <p className="p-erro">Não foi possível carregar: {erro}</p>}
       {linhas?.length > 0 && <div className="p-tabela"><table>
-        <thead><tr><th>Ciclo</th><th className="n">Dias (cult.)</th><th className="n">Despescado</th><th className="n">Sobrev.</th><th className="n">FCA</th>
+        <thead><tr><th>Ciclo</th><th /><th className="n">Dias (cult.)</th><th className="n">Despescado</th><th className="n">Sobrev.</th><th className="n">FCA</th>
           <th className="n">Venda</th><th className="n">R$/kg</th><th className="n">Ração</th><th className="n">Insumos</th><th className="n">Pós-larva</th>
           <th className="n">Comum</th><th className="n">Direto</th><th className="n">Custo</th><th className="n">Custo/kg</th>
           <th className="n">Impostos est. ({String(impostoPct).replace('.', ',')}%)</th><th className="n">ICMS na NF</th><th className="n">Resultado est.</th><th className="n">Result./kg</th></tr></thead>
@@ -307,6 +324,7 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
           <tr key={r.ciclo_id}>
             <td><b>{r.viveiro}</b> <small className="fonte">{dataBR(r.data_inicio)} a {dataBR(r.data_fim)}</small>
               {c.custo_provisorio && <span className="selo-prov" title={`Aguardando nota: ${c.aguardando_nota}`}>provisório</span>}</td>
+            <td><BotaoFechamento cicloId={r.ciclo_id} /></td>
             <td className="n">{r.dias_ciclo} ({r.dias_cultivo})</td>
             <td className="n">{kg.toLocaleString('pt-BR')} kg</td>
             <td className="n">{r.sobrevivencia_real_pct != null ? `${Number(r.sobrevivencia_real_pct).toLocaleString('pt-BR')}%` : '–'}</td>

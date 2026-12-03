@@ -2,7 +2,7 @@
 // O coletor de campo (App.jsx) continua sendo o app do celular, enxuto e offline.
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { carregarPainel, hoje, MODO_DEMO, salvarConfig, supabase, PRECO_PADRAO, PLANO_PADRAO, kgPadrao, urlFotoRecebimento } from './data'
-import { CustosViveiros, NotasApresentame, CiclosEncerrados } from './Financeiro'
+import { CustosViveiros, NotasApresentame, CiclosEncerrados, BotaoFechamento } from './Financeiro'
 import { TabelaPreco, Impostos } from './Painel'
 
 const fmt = (n, d = 1) => n == null || Number.isNaN(n) ? '–'
@@ -114,7 +114,7 @@ export function PaginaCiclos({ viveiros, sel, onSel, children }) {
       <section className="p-bloco">
         <h2>Viveiros</h2>
         <div className="p-tabela"><table>
-          <thead><tr><th>Viveiro</th><th className="n">Área</th><th>Situação</th><th>Início</th><th>Povoamento</th><th className="n">Dias ciclo</th><th className="n">Dias cultivo</th><th className="n">PL</th><th className="n">PL/m²</th><th>Custo da PL</th></tr></thead>
+          <thead><tr><th>Viveiro</th><th className="n">Área</th><th>Situação</th><th>Início</th><th>Povoamento</th><th className="n">Dias ciclo</th><th className="n">Dias cultivo</th><th className="n">PL</th><th className="n">PL/m²</th><th>Custo da PL</th><th>Fechamento</th></tr></thead>
           <tbody>{viveiros.map((v) => (
             <tr key={v.id} className={`clicavel ${sel === v.id ? 'sel' : ''} ${v.ciclo ? '' : 'vazio'}`} onClick={() => onSel(v.id)}>
               <td><b>{v.codigo}</b></td><td className="n">{fmt(v.area_ha, 1)} ha</td>
@@ -132,6 +132,7 @@ export function PaginaCiclos({ viveiros, sel, onSel, children }) {
                 return <button type="button" className={`e-link ${semNota.length ? 'nf-sem' : ''}`} onClick={(e) => { e.stopPropagation(); setIrCusto(true); onSel(v.id) }}>
                   {!ps.length ? '…' : semNota.length ? '⚠️ sem nota · ligar' : `R$ ${fmt(ps[0].preco_milheiro, 2)}/mil · NF ${nf.join(', ')}`}</button>
               })()}</td>
+              <td>{v.ciclo?.data_povoamento && <BotaoFechamento cicloId={v.ciclo.id} titulo="Fechamento do ciclo até hoje (PDF)" />}</td>
             </tr>))}</tbody>
         </table></div>
         <p className="p-nota">Clique num viveiro para iniciar o ciclo, povoar, lançar complemento ou corrigir os dados gravados. Em “Custo da PL”, toque para informar

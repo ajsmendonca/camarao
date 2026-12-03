@@ -7,6 +7,7 @@ import { lerPfx, assinar, cifrar, decifrar } from './_nfe/certificado.js'
 import { chamar, campo, bloco } from './_nfe/sefaz.js'
 import { danfePdf, eventoPdf } from './_nfe/danfe.js'
 import { pedidoPdf } from './_nfe/pedido.js'
+import { fechamentoPdf } from './_nfe/fechamento.js'
 
 export const config = { maxDuration: 60 }
 
@@ -220,6 +221,87 @@ const ACOES = {
     ])
     const pdf = await pedidoPdf({ previsao, cliente, viveiro: ciclo?.viveiros?.codigo, produto, cfg })
     return { nome: `Pedido-${String(previsao.numero ?? '').padStart(4, '0')}${cliente ? '-' + cliente.nome.split(' ')[0] : ''}.pdf`, pdf_base64: pdf.toString('base64') }
+  },
+
+  // Fechamento do ciclo (boletim do lote) em PDF — ciclo encerrado ou parcial até hoje
+  async fechamento(b, u) {
+    const id = b.ciclo_id
+    const um = (q) => q.maybeSingle().then(ok)
+    const [ciclo, resumo, custo, povoamentos, despescas, biometrias, racaoDia, movel, produtos, conf, finIni, cfg] = await Promise.all([
+      um(u.db.from('ciclos').select('*').eq('id', id)),
+      um(u.db.from('vw_ciclo_resumo').select('*').eq('ciclo_id', id)),
+      um(u.db.from('vw_custo_ciclo').select('*').eq('ciclo_id', id)),
+      u.db.from('povoamentos').select('*').eq('ciclo_id', id).order('data').then(ok),
+      u.db.from('despescas').select('*').eq('ciclo_id', id).order('data').order('hora').then(ok),
+      u.db.from('biometrias').select('data, hora, peso_medio_g').eq('ciclo_id', id).eq('tipo', 'simples').order('data').order('hora').then(ok),
+      u.db.from('vw_racao_diaria').select('*').eq('ciclo_id', id).order('data').then(ok),
+      u.db.rpc('custo_estoque_movel').eq('ciclo_id', id).eq('conta_custo', true).then(ok),
+      u.db.from('produtos').select('id, nome, categoria, unidade').then(ok),
+      u.db.from('configuracoes').select('chave, valor').in('chave', ['imposto_venda', 'preco_venda']).then(ok),
+      um(u.db.from('financeiro_lancamentos').select('data').order('data').limit(1)),
+      lerConfig(u.db),
+    ])
+    if (!ciclo || !resumo) throw erro('Ciclo não encontrado')
+    const cv = Object.fromEntries((conf || []).map((x) => [x.chave, x.valor]))
+    const impostoPct = Number(cv.imposto_venda?.pct ?? 0)
+    const ids = despescas.map((x) => x.id)
+    const [notas, previsoes, hist] = ids.length ? await Promise.all([
+      u.db.from('notas_fiscais').select('despesca_id, numero, valor_total, valor_icms, destinatario').in('despesca_id', ids).eq('ambiente', 1).eq('status', 'autorizada').then(ok),
+      u.db.from('previsoes_despesca').select('id, despesca_id, preco_kg_prev, clientes(nome)').eq('ciclo_id', id).then(ok),
+      u.db.from('vendas_historico').select('despesca_id, nota_fiscal, faturamento, clientes(nome)').in('despesca_id', ids).then(ok),
+    ]) : [[], [], []]
+    let icms = 0
+    const desp = despescas.map((x) => {
+      const nf = notas.filter((n) => n.despesca_id === x.id)
+      const pv = previsoes.find((p) => p.id === x.previsao_id || p.despesca_id === x.id)
+      const h = hist.find((v) => v.despesca_id === x.id)
+      let valor = null, estimado = false, nfTxt = null, cliente = pv?.clientes?.nome || h?.clientes?.nome || null
+      if (nf.length) {
+        valor = nf.reduce((s, n) => s + Number(n.valor_total || 0), 0); icms += nf.reduce((s, n) => s + Number(n.valor_icms || 0), 0)
+        nfTxt = nf.map((n) => n.numero).join(', '); cliente = cliente || nf[0].destinatario?.nome || null
+      } else if (h?.faturamento != null) { valor = Number(h.faturamento); nfTxt = h.nota_fiscal }
+      else if (pv?.preco_kg_prev != null && x.tipo !== 'perda_total') { valor = Number(pv.preco_kg_prev) * Number(x.biomassa_kg); estimado = true }
+      return { ...x, valor, estimado, nf: nfTxt, cliente }
+    })
+    // ração e insumos por produto (custo médio móvel)
+    const pr = Object.fromEntries(produtos.map((p) => [p.id, p]))
+    const porProd = {}
+    movel.filter((m) => m.tipo !== 'povoamento').forEach((m) => {
+      const p = pr[m.produto_id] || { nome: '?', categoria: 'outro' }
+      const a = (porProd[m.produto_id] ||= { nome: p.nome, categoria: p.categoria, unidade: p.unidade, kg: 0, valor: 0, semPreco: false })
+      a.kg += Number(m.quantidade || 0)
+      if (m.custo_unit == null) a.semPreco = true; else a.valor += Number(m.quantidade) * Number(m.custo_unit)
+    })
+    const racaoProdutos = Object.values(porProd).map((a) => ({ ...a, valor: a.semPreco && !a.valor ? null : a.valor }))
+      .sort((a, b) => (a.categoria === 'racao' ? 0 : 1) - (b.categoria === 'racao' ? 0 : 1) || b.kg - a.kg)
+    const meses = {}
+    racaoDia.forEach((d) => {
+      const m = (meses[d.data.slice(0, 7)] ||= { mes: d.data.slice(0, 7), colocado: 0, sobra: 0, consumido: 0, dias: 0 })
+      m.colocado += Number(d.colocado_kg || 0); m.sobra += Number(d.sobra_kg || 0); m.consumido += Number(d.consumido_kg || 0); if (Number(d.colocado_kg) > 0) m.dias++
+    })
+    const aberto = ciclo.status !== 'encerrado'
+    let vendaEstimada = null
+    if (aberto) {
+      const pa = previsoes.find((p) => p.preco_kg_prev != null && !p.despesca_id)
+      const pv = cv.preco_venda || { base: 20, peso_ref: 10, passo: 1 }
+      const preco = pa ? Number(pa.preco_kg_prev) : (resumo.ultimo_peso_g ? Number(pv.base) + (Number(resumo.ultimo_peso_g) - Number(pv.peso_ref)) * Number(pv.passo) : 0)
+      vendaEstimada = Number(resumo.biomassa_prevista_kg || 0) * Math.max(preco, 0) + desp.reduce((s, x) => s + (x.valor || 0), 0)
+    }
+    const avisos = []
+    if (custo?.custo_provisorio) avisos.push(`Custo provisório: há mercadoria recebida sem nota do Apresenta.me (${custo.aguardando_nota || ''}); o custo muda quando a nota for ligada.`)
+    if (custo?.sem_preco_produtos) avisos.push(`Consumo sem preço (não entra no custo): ${custo.sem_preco_produtos}.`)
+    if (Number(custo?.comum_provisorio) > 0) avisos.push(`Despesas comuns incluem notas de ração/larva/insumo ainda não classificadas (provisório).`)
+    if (finIni?.data && ciclo.data_inicio < finIni.data) avisos.push(`As despesas comuns (rateio) só existem no Apresenta.me a partir de ${finIni.data.split('-').reverse().join('/')}; o período anterior do ciclo está sem essas despesas.`)
+    if (desp.some((x) => x.estimado)) avisos.push('Despesca sem nota fiscal: valor estimado pelo preço da previsão.')
+    if (aberto) avisos.push('Ciclo em andamento: biomassa esperada = PL × sobrevivência estimada × último peso; venda estimada pela previsão de despesca ou pelo preço de tabela.')
+    avisos.push(`Impostos estimados em ${impostoPct.toLocaleString('pt-BR')}% da venda (Configurações). Ração e insumos a custo médio móvel na data do consumo; despesas comuns rateadas por hectare × dia entre os ciclos abertos.`)
+    const agora = new Date(Date.now() - 3 * 3600e3)
+    const pdf = await fechamentoPdf({
+      cfg, ciclo, resumo, custo: custo || {}, povoamentos, despescas: desp, biometrias, racaoProdutos, racaoMeses: Object.values(meses),
+      impostoPct, icms: icms || null, vendaEstimada, avisos, usuario: u.nome, hoje: agora.toISOString().slice(0, 10),
+      geradoEm: agora.toISOString().slice(0, 16).replace('T', ' ').split(' ').map((s, i) => (i ? s : s.split('-').reverse().join('/'))).join(' '),
+    })
+    return { nome: `Fechamento-${ciclo.codigo}${aberto ? '-parcial' : ''}.pdf`, pdf_base64: pdf.toString('base64') }
   },
 
   // comprovante de evento (carta de correção ou cancelamento): PDF ou XML

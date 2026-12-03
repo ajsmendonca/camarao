@@ -3,7 +3,7 @@
 // Custos e notas do Apresenta.me ficam na página Financeiro (Escritorio.jsx).
 import { useEffect, useState, useCallback } from 'react'
 import { carregarPainel, hoje, MODO_DEMO, precoTabela, salvarPrecoTabela, salvarConfig, PRECO_PADRAO } from './data'
-import { custoTotal } from './Financeiro'
+import { custoTotal, BotaoFechamento } from './Financeiro'
 
 const fmt = (n, d = 1) => n == null || Number.isNaN(n) ? '–'
   : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -345,7 +345,7 @@ function Historico({ encerrados, carregado }) {
             const pm = pesoMedio(c)
             return (
               <tr key={c.codigo} className={c.dias_cultivo >= 110 ? 'atencao' : ''}>
-                <td><b>{c.viveiro}</b></td><td>{dataBR(c.data_povoamento)}</td><td>{dataBR(c.data_fim)}</td>
+                <td><b>{c.viveiro}</b>{c.origem_fin === 'Sistema' && <> <BotaoFechamento cicloId={c.ciclo_id} rotulo="📄" /></>}</td><td>{dataBR(c.data_povoamento)}</td><td>{dataBR(c.data_fim)}</td>
                 <td className="n">{c.dias_cultivo}</td><td className="n">{mil(c.pl_quantidade)}</td>
                 <td className="n">{fmt(c.biomassa_despescada_kg, 0)} kg</td><td className="n">{pm != null ? `${fmt(pm, 1)} g` : '–'}</td>
                 <td className="n">{c.sobrevivencia_real_pct != null ? `${fmt(c.sobrevivencia_real_pct, 1)}%` : '–'}</td>

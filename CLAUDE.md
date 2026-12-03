@@ -179,6 +179,15 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
    - Certificado A1 enviado pelo Antônio em 01/12/2026: **vence em 22/12/2026** — renovar.
    - Não suportado ainda: venda a consumidor final de outro estado (DIFAL), NFC-e. XML validado contra os XSD oficiais do pacote PL_010 v1.30 nos testes locais.
 
+- **Relatórios em PDF em cada tela** (03/12/2026, decidido com o Antônio: "que os relatórios já estejam em cada lugar, com um ícone em formato
+  de PDF"). 1º: **Fechamento do ciclo** — ação `fechamento` do servidor `api/nfe.js` → `api/_nfe/fechamento.js` (pdfkit, 2 páginas): ciclo (datas,
+  dias, área, PL, densidade, laboratório, preço da PL), produção (biomassa, peso, camarões, sobrevivência, FCA, ração, kg/ha, g/sem), despescas
+  (cliente, NF, valor; sem nota = previsão*), curva de crescimento, ração/insumos por produto (custo médio móvel, `custo_estoque_movel`) e por mês,
+  custos × venda × impostos est. → resultado (R$, R$/kg, % da venda, por ha, por dia), ICMS da NF e observações (provisório, despesa comum
+  desde a 1ª nota do Apresenta.me). Ciclo aberto sai **"parcial até hoje"** (biomassa esperada; venda pela previsão ou preço de tabela).
+  Ícone `BotaoFechamento` (Financeiro.jsx): Viveiros e ciclos (coluna Fechamento), Financeiro › Ciclos encerrados, Despescas realizadas
+  (despesca total) e Painel › ciclo a ciclo (só ciclos do Sistema). Próximos: PDF do Painel (resumo semanal) e ícones nas demais telas.
+
 ## App de campo — como funciona
 - Tudo é salvo primeiro no aparelho (IndexedDB via idb-keyval) e enviado ao Supabase quando há sinal
   (a cada 1 min ou botão "Enviar agora"). Ids gerados no celular (uuid) → upsert idempotente.

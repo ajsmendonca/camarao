@@ -10,6 +10,7 @@ import Cadastros from './Cadastros'
 import NotasFiscais, { ConfigFiscal } from './NotasFiscais'
 import { PaginaRacao, PaginaBiometria, PaginaAgua, PaginaOcorrencias, PaginaInsumos, LogAlteracoes } from './Acompanhamento'
 import { Escritorio, MENU, SoOnline, PaginaCiclos, PlanoTabela, PaginaEstoque, PaginaFinanceiro, PaginaConfig, AjusteSobrevivencia } from './Escritorio'
+import { BotaoFechamento } from './Financeiro'
 
 const num = (s) => {
   if (s === '' || s == null) return null
@@ -1824,7 +1825,7 @@ export function DespescasRealizadas({ viveiros, compacto }) {
             <th className="n">Camarões</th><th className="n">Sobrev.</th><th className="n">FCA</th><th>Cliente</th><th>NF</th><th className="n">Valor</th><th className="n">R$/kg</th><th>Lançado por</th></tr></thead>
           <tbody>{lista.map((x) => (
             <tr key={x.id}>
-              <td><b>{x.viveiro}</b> <small className="fonte">{x.codigo}</small></td><td>{dataBR(x.data)}</td><td>{tipoTxt[x.tipo] || x.tipo}</td>
+              <td><b>{x.viveiro}</b> <small className="fonte">{x.codigo}</small>{x.tipo !== 'parcial' && <> <BotaoFechamento cicloId={x.ciclo_id} rotulo="📄" /></>}</td><td>{dataBR(x.data)}</td><td>{tipoTxt[x.tipo] || x.tipo}</td>
               <td className="n">{x.dias ?? '–'}</td><td className="n">{n(x.kg)} kg</td><td className="n">{n(x.peso_medio_g, 2)} g</td>
               <td className="n">{n(x.populacao)}</td><td className="n">{x.sobrev != null ? `${n(x.sobrev, 1)}%` : '–'}</td><td className="n">{x.fca != null ? n(x.fca, 2) : '–'}</td>
               <td>{x.cliente || '–'}</td><td>{x.nf || '–'}</td>
