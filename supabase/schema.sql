@@ -1226,3 +1226,12 @@ from (
   where not exists (select 1 from vendas_historico h where h.despesca_id = d.id)
   group by d.ciclo_id
 ) v join vw_custo_ciclo cc on cc.ciclo_id = v.ciclo_id and cc.status = 'encerrado';
+
+-- 09/12/2026: vencimento na previsão (vai para a nota) e ligação da nota com o contas a receber do Apresenta.me
+alter table previsoes_despesca add column if not exists vencimento date;
+alter table notas_fiscais add column if not exists apresentame_id bigint;
+alter table notas_fiscais add column if not exists apresentame_em timestamptz;
+alter table notas_fiscais add column if not exists apresentame_por text;
+insert into configuracoes (chave, valor) values ('apresentame_receita', '{"conta_id": null, "forma": "ticket"}'::jsonb) on conflict (chave) do nothing;
+-- arquivos das notas (DANFE/XML) para anexar no Apresenta.me: privado, só o servidor (service role) grava e gera link temporário
+insert into storage.buckets (id, name, public) values ('notas', 'notas', false) on conflict (id) do nothing;

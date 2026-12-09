@@ -221,6 +221,18 @@ export async function sincronizar() {
 // Sair: apaga o cadastro guardado (perfil/nome do usuário anterior); lançamentos não enviados continuam no aparelho.
 export async function sair() { await set('cadastro', null); await supabase.auth.signOut() }
 
+// Apresenta.me (gestor/admin): Edge Function "apresentame" — contas da Barra Maricultura e contas a receber da nota fiscal
+export async function apresentameFn(acao, dados = {}) {
+  const { data, error } = await supabase.functions.invoke('apresentame', { body: { acao, ...dados } })
+  if (error) {
+    let msg = error.message
+    try { msg = (await error.context.json()).erro || msg } catch { /* sem corpo */ }
+    throw new Error(msg)
+  }
+  if (data?.erro) throw new Error(data.erro)
+  return data
+}
+
 // Equipe (só gestor): chama a Edge Function "usuarios", que usa a chave de administração no servidor.
 export async function equipe(acao, dados = {}) {
   const { data, error } = await supabase.functions.invoke('usuarios', { body: { acao, ...dados } })

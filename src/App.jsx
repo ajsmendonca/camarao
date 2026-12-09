@@ -1866,6 +1866,7 @@ function ListaPrevisoes({ previsoes, viveiros, clientes, onNova, onLancar, onCan
               <div><span>Peso médio</span><b>{fmt(p.peso_medio_prev_g, 1)} g</b></div>
               <div><span>Preço</span><b>{p.preco_kg_prev != null ? `${reais(p.preco_kg_prev)}/kg` : '–'}</b></div>
               <div><span>Valor</span><b>{p.preco_kg_prev != null ? reais(p.biomassa_prev_kg * p.preco_kg_prev) : '–'}</b></div>
+              {p.vencimento && <div><span>Vencimento</span><b>{dataBR(p.vencimento)}</b></div>}
             </div>
             {diasCult != null && <small>{diasCult} dias de cultivo na data{diasCult >= 110 ? ' — acima de 110 dias' : ''}</small>}
             <div className="prev-acoes">
@@ -1913,8 +1914,10 @@ function FormPrevisao({ viveiros, clientes, onSalvar, tabela }) {
   const [peso, setPeso] = useState('')
   const [preco, setPreco] = useState('')
   const [obs, setObs] = useState('')
+  const [venc, setVenc] = useState('')
   const [precoEditado, setPrecoEditado] = useState(false)
   const v = viveiros.find((x) => x.id === vid)
+  const maisDias = (d, n) => { const t = new Date(d + 'T12:00:00'); t.setDate(t.getDate() + n); return t.toISOString().slice(0, 10) }
   const jaPrevisto = v ? v.previsoes.reduce((s, p) => s + p.biomassa_prev_kg, 0) : 0
   useEffect(() => {
     if (!v) return
@@ -1945,7 +1948,7 @@ function FormPrevisao({ viveiros, clientes, onSalvar, tabela }) {
   const pronto = v && data && k > 0 && g > 0 && g < 100 && !Number.isNaN(r) && !(novoCli && (nomeNovo.length < 2 || repetido))
   const salvar = () => {
     const base = { ciclo_id: v.ciclo.id, data_prevista: data, biomassa_prev_kg: k, peso_medio_prev_g: g,
-      preco_kg_prev: r == null ? null : r, status: 'aberta', observacao: obs.trim() || null }
+      preco_kg_prev: r == null ? null : r, status: 'aberta', observacao: obs.trim() || null, vencimento: venc || null }
     if (novoCli) {
       const cid = uuid()
       return onSalvar('previsao', null, [
@@ -1993,6 +1996,12 @@ function FormPrevisao({ viveiros, clientes, onSalvar, tabela }) {
         <div className="resultado"><span>Valor previsto</span><b>{r > 0 ? reais(k * r) : '–'}</b>
           <small>{g > 0 ? `${mil(Math.round(k * 1000 / g))} camarões · ` : ''}{diasCult != null ? `${diasCult} dias de cultivo na data` : ''}</small></div>
       )}
+      <label className="campo"><span>Vencimento do pagamento (vai para a nota e para o Apresenta.me)</span>
+        <input type="date" value={venc} min={data} onChange={(e) => setVenc(e.target.value)} /></label>
+      <div className="chips">
+        {[['À vista', 0], ['7 dias', 7], ['15 dias', 15], ['30 dias', 30]].map(([t, n]) => (
+          <button key={t} type="button" className={venc === maisDias(data, n) ? 'sel' : ''} onClick={() => setVenc(maisDias(data, n))}>{t}</button>))}
+      </div>
       <label className="campo"><span>Observação</span>
         <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Condições, classificação, frete…" /></label>
     </>)}

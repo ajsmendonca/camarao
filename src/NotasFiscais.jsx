@@ -2,7 +2,7 @@
 // lista as notas com DANFE, XML, consulta, reenvio/inutilização (rejeitada), cancelamento e carta de correção (autorizada).
 // Quem fala com a SEFAZ é o servidor (api/nfe.js); aqui só chamamos nfe(acao, …).
 import { useEffect, useState, useCallback, useMemo, Fragment } from 'react'
-import { supabase, MODO_DEMO, nfe, baixarArquivo } from './data'
+import { supabase, MODO_DEMO, nfe, baixarArquivo, hoje, apresentameFn } from './data'
 
 const fmt = (n, d = 2) => n == null || Number.isNaN(Number(n)) ? '–'
   : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d })
@@ -40,10 +40,10 @@ export default function NotasFiscais({ viveiros, online, admin }) {
     try {
       const [i, n, c, p, d] = await Promise.all([
         nfe('info'),
-        supabase.from('notas_fiscais').select('id, ambiente, serie, numero, chave, status, cliente_id, despesca_id, destinatario, itens, valor_total, valor_icms, emitida_em, autorizada_em, protocolo, cstat, motivo, lancado_por').order('criado_em', { ascending: false }).limit(200),
+        supabase.from('notas_fiscais').select('id, ambiente, serie, numero, chave, status, cliente_id, despesca_id, destinatario, itens, valor_total, valor_icms, emitida_em, autorizada_em, protocolo, cstat, motivo, lancado_por, pagamento, apresentame_id, apresentame_em, apresentame_por').order('criado_em', { ascending: false }).limit(200),
         supabase.from('clientes').select('*').eq('ativo', true).order('nome'),
         supabase.from('produtos_fiscais').select('*').eq('ativo', true).order('descricao'),
-        supabase.from('despescas').select('id, ciclo_id, data, tipo, biomassa_kg, peso_medio_g, previsao_id, previsoes_despesca(cliente_id, preco_kg_prev)')
+        supabase.from('despescas').select('id, ciclo_id, data, tipo, biomassa_kg, peso_medio_g, previsao_id, previsoes_despesca(cliente_id, preco_kg_prev, vencimento)')
           .gte('data', new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10)).neq('tipo', 'perda_total').order('data', { ascending: false }),
       ])
       for (const r of [n, c, p, d]) if (r.error) throw r.error
@@ -91,6 +91,7 @@ function NovaNota({ cfg, clientes, produtos, despescas, notas, codViveiro, onCli
   const [volumes, setVolumes] = useState('')
   const [pesoB, setPesoB] = useState('')
   const [forma, setForma] = useState(cfg.padroes?.forma_pagamento || '15')
+  const [venc, setVenc] = useState('')
   const [info, setInfo] = useState(cfg.padroes?.info_complementar || '')
   const [conf, setConf] = useState(false)
   const [enviando, setEnviando] = useState(false)
@@ -102,6 +103,7 @@ function NovaNota({ cfg, clientes, produtos, despescas, notas, codViveiro, onCli
     if (!d) return
     const pv = d.previsoes_despesca
     if (pv?.cliente_id) setClienteId(pv.cliente_id)
+    setVenc(pv?.vencimento || '')
     setItens([{ codigo: produtos[0]?.codigo || '', quantidade: txt(Number(d.biomassa_kg)), valor_unit: pv?.preco_kg_prev != null ? txt(Number(pv.preco_kg_prev)) : '' }])
     setPesoB(txt(Number(d.biomassa_kg)))
     setInfo((x) => x || `Despesca ${codViveiro(d.ciclo_id)} de ${d.data.split('-').reverse().join('/')}.`)
@@ -128,7 +130,7 @@ function NovaNota({ cfg, clientes, produtos, despescas, notas, codViveiro, onCli
       const n = await nfe('emitir', { cliente_id: clienteId, despesca_id: desp || null, previsao_id: despescas.find((d) => d.id === desp)?.previsao_id || null,
         itens: calc.map((c) => ({ codigo: c.p.codigo, quantidade: c.q, valor_unit: c.vu })),
         transporte: { mod_frete: Number(frete), volumes: num(volumes) || null, peso_bruto: num(pesoB) || null, especie: 'VOLUMES' },
-        pagamento: { forma }, info_complementar: info.trim() || null })
+        pagamento: { forma, forma_nome: FORMAS_PAG[forma] || null, vencimento: venc || null }, info_complementar: info.trim() || null })
       setRes({ ok: n.status === 'autorizada', nota: n })
     } catch (e) { setRes({ ok: false, erro: e.message }) } finally { setEnviando(false); setConf(false) }
   }
@@ -137,6 +139,7 @@ function NovaNota({ cfg, clientes, produtos, despescas, notas, codViveiro, onCli
       <h2>Nota autorizada</h2>
       <p>✅ NF-e nº <b>{res.nota.numero}</b> série {res.nota.serie} — {reais(res.nota.valor_total)} — protocolo {res.nota.protocolo}</p>
       <div className="e-acoes"><BotoesArquivo nota={res.nota} /><button onClick={onFim}>Concluir</button></div>
+      {res.nota.ambiente === 1 && <ReceitaApresentame nota={res.nota} aberto />}
     </section>
   )
   return (
@@ -178,14 +181,17 @@ function NovaNota({ cfg, clientes, produtos, despescas, notas, codViveiro, onCli
         <label className="nf-campo"><span>Peso bruto (kg)</span><input inputMode="decimal" value={pesoB} onChange={(e) => setPesoB(e.target.value)} /></label>
         <label className="nf-campo"><span>Pagamento</span><select value={forma} onChange={(e) => setForma(e.target.value)}>
           {Object.entries(FORMAS_PAG).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+        <label className="nf-campo"><span>Vencimento{desp && despescas.find((d) => d.id === desp)?.previsoes_despesca?.vencimento ? ' (da previsão)' : ''}</span>
+          <input type="date" value={venc} min={hoje()} onChange={(e) => { setVenc(e.target.value); setConf(false) }} /></label>
       </div>
+      {!venc && <p className="p-nota">Sem vencimento a nota sai sem duplicata, e o contas a receber no Apresenta.me vence na data da emissão.</p>}
       <label className="nf-campo"><span>Informações complementares (saem no DANFE)</span>
         <textarea rows={2} value={info} onChange={(e) => setInfo(e.target.value)} maxLength={2000} /></label>
 
       {res && !res.nota?.status && <p className="p-erro">{res.erro}</p>}
       {res?.nota && res.nota.status !== 'autorizada' && <p className="p-erro">NF-e nº {res.nota.numero}: {STATUS[res.nota.status]?.[1]} — {res.nota.motivo}. Corrija e use “Reenviar” na lista, ou inutilize o número.</p>}
       {problemas.length > 0 && <p className="p-msg ruim">Falta: {problemas.join('; ')}.</p>}
-      {conf && <p className="p-msg">Confira: {cli?.nome} · {reais(total)} · {cfg.ambiente === 2 ? 'ambiente de TESTES' : 'PRODUÇÃO (vale como nota fiscal)'}. Toque de novo para emitir.</p>}
+      {conf && <p className="p-msg">Confira: {cli?.nome} · {reais(total)}{venc ? ` · vence ${venc.split('-').reverse().join('/')}` : ''} · {cfg.ambiente === 2 ? 'ambiente de TESTES' : 'PRODUÇÃO (vale como nota fiscal)'}. Toque de novo para emitir.</p>}
       <div className="e-acoes">
         <button className="e-primario" disabled={problemas.length > 0 || enviando} onClick={emitir}>{enviando ? 'Enviando à SEFAZ…' : conf ? 'Confirmar e emitir' : 'Emitir NF-e'}</button>
         <button onClick={onFim}>Cancelar</button>
@@ -299,16 +305,18 @@ function ListaNotas({ notas, codViveiro, despescas, onAlterado }) {
         <button key={f} className={filtro === f ? 'sel' : ''} onClick={() => setFiltro(f)}>{{ todas: 'Todas', autorizada: 'Autorizadas', rejeitada: 'Rejeitadas', processando: 'Em processamento', cancelada: 'Canceladas' }[f]}</button>))}</div>
       {lista.length === 0 ? <p className="p-vazio">Nenhuma nota.</p> : (
         <div className="p-tabela"><table>
-          <thead><tr><th>Nº</th><th>Emissão</th><th>Cliente</th><th>Despesca</th><th className="n">Valor</th><th className="n">ICMS</th><th>Situação</th><th>Ambiente</th><th>Emitida por</th><th /></tr></thead>
+          <thead><tr><th>Nº</th><th>Emissão</th><th>Cliente</th><th>Despesca</th><th className="n">Valor</th><th className="n">ICMS</th><th>Situação</th><th>Ambiente</th><th>Apresenta.me</th><th>Emitida por</th><th /></tr></thead>
           <tbody>{lista.map((n) => (<Fragment key={n.id}>
             <tr className={`clicavel ${aberta === n.id ? 'sel' : ''}`} onClick={() => setAberta(aberta === n.id ? null : n.id)}>
               <td><b>{n.numero}</b><small className="fonte"> s.{n.serie}</small></td><td>{dataBR(n.emitida_em)}</td><td>{n.destinatario?.nome}</td>
               <td>{n.despesca_id && desp[n.despesca_id] ? `${codViveiro(desp[n.despesca_id].ciclo_id)} ${desp[n.despesca_id].data.split('-').reverse().join('/').slice(0, 5)}` : ''}</td>
               <td className="n">{reais(n.valor_total)}</td><td className="n">{reais(n.valor_icms)}</td>
               <td className={n.status === 'rejeitada' || n.status === 'denegada' ? 'ruim' : ''}>{STATUS[n.status]?.[0]} {STATUS[n.status]?.[1]}</td>
-              <td>{n.ambiente === 2 ? 'testes' : 'produção'}</td><td>{n.lancado_por}</td><td><button className="e-link">{aberta === n.id ? 'fechar' : 'abrir'}</button></td>
+              <td>{n.ambiente === 2 ? 'testes' : 'produção'}</td>
+              <td>{n.apresentame_id ? <span className="nf-apm">✓ #{n.apresentame_id}</span> : n.ambiente === 1 && n.status === 'autorizada' ? <span className="nf-apm falta">a lançar</span> : ''}</td>
+              <td>{n.lancado_por}</td><td><button className="e-link">{aberta === n.id ? 'fechar' : 'abrir'}</button></td>
             </tr>
-            {aberta === n.id && <tr><td colSpan={10} className="nf-detalhe"><DetalheNota nota={n} onAlterado={onAlterado} /></td></tr>}
+            {aberta === n.id && <tr><td colSpan={11} className="nf-detalhe"><DetalheNota nota={n} onAlterado={onAlterado} /></td></tr>}
           </Fragment>))}</tbody>
         </table></div>
       )}
@@ -345,6 +353,7 @@ function DetalheNota({ nota, onAlterado }) {
         {nota.status === 'autorizada' && <button onClick={() => setAcao('cce')}>Carta de correção</button>}
         {nota.status === 'autorizada' && <button onClick={() => setAcao('cancelar')} title={horas > 24 ? 'Passou de 24 h: a SEFAZ pode recusar o cancelamento' : ''}>Cancelar nota</button>}
       </div>
+      {nota.ambiente === 1 && nota.status === 'autorizada' && <ReceitaApresentame nota={nota} onAlterado={onAlterado} />}
       {eventos?.length > 0 && (
         <div className="nf-eventos">
           <b>Eventos da nota</b>
@@ -367,6 +376,78 @@ function DetalheNota({ nota, onAlterado }) {
         </div>
       )}
       {msg && <p className={`p-msg ${msg.ok ? '' : 'ruim'}`}>{msg.texto}</p>}
+    </div>
+  )
+}
+
+// Contas a receber no Apresenta.me (09/12/2026): receita da Barra Maricultura, plano Venda de camarão, com o cliente, o vencimento
+// (da nota/previsão) e o DANFE e o XML anexados. Quem grava é a Edge Function "apresentame" (a chave fica no servidor).
+const FORMAS_APM = { ticket: 'Boleto', pix: 'PIX', deposit: 'Depósito', ted: 'DOC / TED', cash: 'Dinheiro', check: 'Cheque' }
+const PAG_APM = { '15': 'ticket', '17': 'pix', '01': 'cash' }
+export function ReceitaApresentame({ nota, onAlterado, aberto = false }) {
+  const [abrir, setAbrir] = useState(aberto)
+  const [contas, setContas] = useState(null)
+  const [conta, setConta] = useState('')
+  const [forma, setForma] = useState(PAG_APM[nota.pagamento?.forma] || 'ticket')
+  const [venc, setVenc] = useState(nota.pagamento?.vencimento || String(nota.emitida_em || '').slice(0, 10))
+  const [estado, setEstado] = useState(null)
+  const [feito, setFeito] = useState(nota.apresentame_id ? { apresentame_id: nota.apresentame_id } : null)
+  useEffect(() => {
+    if (!abrir || contas || feito) return
+    apresentameFn('contas').then((r) => {
+      setContas(r.contas)
+      if (!r.pode_gravar) setEstado({ erro: 'A chave do Apresenta.me não pode criar lançamentos: ' + r.motivo })
+      const pad = r.padrao?.conta_id && r.contas.some((c) => c.id === r.padrao.conta_id) ? r.padrao.conta_id : r.contas.find((c) => c.tipo !== 'box')?.id
+      if (pad) setConta(String(pad))
+      if (r.padrao?.forma && !PAG_APM[nota.pagamento?.forma]) setForma(r.padrao.forma)
+    }).catch((e) => setEstado({ erro: e.message }))
+  }, [abrir]) // eslint-disable-line
+  const danfe64 = async () => (await nfe('danfe', { nota_id: nota.id })).pdf_base64
+  const lancar = async () => {
+    setEstado({ ocupado: true })
+    try {
+      const r = await apresentameFn('receita', { nota_id: nota.id, conta_id: Number(conta), forma, vencimento: venc, danfe_base64: await danfe64() })
+      setFeito(r); setEstado(null); onAlterado?.()
+    } catch (e) { setEstado({ erro: e.message }) }
+  }
+  const reanexar = async () => {
+    setEstado({ ocupado: true })
+    try { const r = await apresentameFn('anexos', { nota_id: nota.id, danfe_base64: await danfe64() }); setFeito((f) => ({ ...f, anexos: r.anexos })); setEstado(null) }
+    catch (e) { setEstado({ erro: e.message }) }
+  }
+  const link = (id) => `https://a.apresenta.me/v/financial/extract?search[noDate]=1&search[advanced][smart]=${id}&open=${id}`
+  if (feito) return (
+    <div className="nf-apm-box ok">
+      <b>💰 Contas a receber no Apresenta.me</b>
+      <p>Lançamento <a href={link(feito.apresentame_id)} target="_blank" rel="noreferrer">#{feito.apresentame_id}</a>
+        {feito.vencimento ? ` · vence em ${feito.vencimento.split('-').reverse().join('/')}` : ''}
+        {nota.apresentame_por ? ` · lançado por ${nota.apresentame_por}${nota.apresentame_em ? ' em ' + dataBR(nota.apresentame_em) : ''}` : ''}
+        {feito.pessoa_nova ? ' · cliente cadastrado no Apresenta.me' : ''}</p>
+      {feito.anexos && (feito.anexos.ok ? <p>📎 DANFE (PDF) e XML anexados.</p>
+        : <p className="p-msg ruim">Os anexos não foram: {feito.anexos.erro}. <button className="e-link" onClick={reanexar}>Tentar de novo</button></p>)}
+      {!feito.anexos && <button className="e-link" onClick={reanexar} disabled={estado?.ocupado}>Reenviar DANFE e XML</button>}
+      {estado?.erro && <p className="p-msg ruim">{estado.erro}</p>}
+    </div>
+  )
+  if (!abrir) return <div className="e-acoes"><button onClick={() => setAbrir(true)}>💰 Lançar no Apresenta.me</button></div>
+  return (
+    <div className="nf-apm-box">
+      <b>💰 Lançar contas a receber no Apresenta.me</b>
+      <p className="p-nota">Receita da Barra Maricultura · plano Venda de camarão · {nota.destinatario?.nome} · {reais(nota.valor_total)} · com o DANFE (PDF) e o XML anexados.</p>
+      <div className="nf-grade">
+        <label className="nf-campo"><span>Conta onde entra o dinheiro</span>
+          <select value={conta} onChange={(e) => setConta(e.target.value)} disabled={!contas}>
+            {!contas && <option>carregando…</option>}
+            {contas?.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+        <label className="nf-campo"><span>Forma</span><select value={forma} onChange={(e) => setForma(e.target.value)}>
+          {Object.entries(FORMAS_APM).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+        <label className="nf-campo"><span>Vencimento</span><input type="date" value={venc} onChange={(e) => setVenc(e.target.value)} /></label>
+      </div>
+      {estado?.erro && <p className="p-msg ruim">{estado.erro}</p>}
+      <div className="e-acoes">
+        <button className="e-primario" disabled={!conta || !venc || estado?.ocupado} onClick={lancar}>{estado?.ocupado ? 'Lançando…' : 'Lançar no Apresenta.me'}</button>
+        {!aberto && <button onClick={() => setAbrir(false)}>Voltar</button>}
+      </div>
     </div>
   )
 }

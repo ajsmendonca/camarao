@@ -103,6 +103,17 @@ export async function danfePdf(nota, cfg) {
   cx(M + 455, y, W - 455, 20, 'Hora da saída', horaBR(nota.emitida_em))
   y += 24
 
+  // ---- fatura / duplicata (vencimento)
+  const venc = nota.pagamento?.vencimento
+  if (venc) {
+    titulo('FATURA / DUPLICATA', y); y += 8
+    cx(M, y, 110, 20, 'Número', '001')
+    cx(M + 110, y, 110, 20, 'Vencimento', String(venc).split('-').reverse().join('/'))
+    cx(M + 220, y, 120, 20, 'Valor', brl(nota.valor_total), { alinha: 'right' })
+    cx(M + 340, y, W - 340, 20, 'Forma de pagamento', nota.pagamento?.forma_nome || '')
+    y += 24
+  }
+
   // ---- cálculo do imposto
   const vProd = itens.reduce((s, i) => s + Math.round(i.quantidade * i.valor_unit * 100) / 100, 0)
   titulo('CÁLCULO DO IMPOSTO', y); y += 8

@@ -154,7 +154,12 @@ export function montaNFe(dados) {
 
   const pg = dados.pagamento || {}
   const tPag = String(pg.forma || padroes.forma_pagamento || '90').padStart(2, '0')
-  const pag = '<pag><detPag>' + tag('tPag', tPag) + (tPag === '99' ? tag('xPag', esc(pg.descricao || 'Outros')) : '') +
+  // vencimento (09/12/2026): grupo de cobrança com uma duplicata e pagamento a prazo
+  const dEmi = String(dhEmi).slice(0, 10)
+  const venc = /^\d{4}-\d{2}-\d{2}$/.test(pg.vencimento || '') && pg.vencimento >= dEmi && tPag !== '90' ? pg.vencimento : null
+  const cobr = venc ? '<cobr><fat>' + tag('nFat', String(numero)) + tag('vOrig', d2(vNF)) + '<vDesc>0.00</vDesc>' + tag('vLiq', d2(vNF)) + '</fat>' +
+    '<dup><nDup>001</nDup>' + tag('dVenc', venc) + tag('vDup', d2(vNF)) + '</dup></cobr>' : ''
+  const pag = '<pag><detPag>' + (venc ? tag('indPag', venc > dEmi ? 1 : 0) : '') + tag('tPag', tPag) + (tPag === '99' ? tag('xPag', esc(pg.descricao || 'Outros')) : '') +
     tag('vPag', tPag === '90' ? '0.00' : d2(vNF)) + '</detPag></pag>'
 
   const infCpl = esc(dados.info_complementar)
@@ -164,7 +169,7 @@ export function montaNFe(dados) {
     ? '<infRespTec>' + tag('CNPJ', so(rt.cnpj)) + tag('xContato', esc(rt.contato)) + tag('email', esc(rt.email)) + tag('fone', so(rt.fone)) + '</infRespTec>'
     : ''
 
-  const xml = `<NFe xmlns="${NS}"><infNFe versao="4.00" Id="NFe${chave}">` + ide + emit + dest + det + total + transp + pag + infAdic + respTec + '</infNFe></NFe>'
+  const xml = `<NFe xmlns="${NS}"><infNFe versao="4.00" Id="NFe${chave}">` + ide + emit + dest + det + total + transp + cobr + pag + infAdic + respTec + '</infNFe></NFe>'
   return { xml, chave, cNF, dhEmi, totais: { vProd, vBC, vICMS, vPIS: Math.round(vPIS * 100) / 100, vCOFINS: Math.round(vCOFINS * 100) / 100, vNF,
     vIBS: Math.round((vIBSUF + vIBSMun) * 100) / 100, vCBS: Math.round(vCBS * 100) / 100 } }
 }
