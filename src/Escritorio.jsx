@@ -143,6 +143,51 @@ export function PaginaCiclos({ viveiros, sel, onSel, children }) {
   )
 }
 
+// Texto do plano de ração para WhatsApp (10/12/2026, pedido do Antônio: o gestor manda para o operador que não tem o aplicativo).
+// Usa o plano que vale hoje (o salvo, não o que está sendo editado na tabela), por trato, com a ração das bandejas de checagem.
+function PlanoWhatsApp({ cultivo, racoes }) {
+  const [aberto, setAberto] = useState(false)
+  const [msg, setMsg] = useState('')
+  const k = (n) => fmt(n, Number(n) % 1 ? 1 : 0)
+  const nomeRacao = (id) => racoes.find((p) => p.id === id)?.nome || 'ração não definida'
+  const amanha = new Date(Date.now() + 864e5 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)
+  const total = {}
+  const blocos = cultivo.filter((v) => v.plano?.kg_dia > 0).map((v) => {
+    const p = v.plano
+    const nome = v.codigo.replace(/^V(\d+)/, 'Ve-$1')
+    total[p.produto_id] = (total[p.produto_id] || 0) + Number(p.kg_dia)
+    const tratos = (v.pesagem || (p.tratos || []).map((t) => ({ trato: t.trato, total: Number(t.kg), bandeja: 0, lanco: Number(t.kg) })))
+      .map((t) => `${t.trato}º trato: ${k(t.total)} kg` + (t.bandeja > 0 ? ` (lanço ${k(t.lanco)} + bandejas ${fmt(t.bandeja, 2)})` : ''))
+    const linhas = [`*${nome}* – ${nomeRacao(p.produto_id)} – *${k(Number(p.kg_dia))} kg/dia*`, ...tratos]
+    if (p.observacao && !p.padrao) linhas.push(`📝 ${p.observacao}`)
+    const f = v.planoFuturo
+    if (f && f.data_inicio === amanha) linhas.push(`➡️ A partir de amanhã: ${k(Number(f.kg_dia))} kg/dia${f.produto_id !== p.produto_id ? ` (${nomeRacao(f.produto_id)})` : ''}`)
+    return linhas.join('\n')
+  })
+  const totais = Object.entries(total).map(([id, kg]) => `${nomeRacao(id)}: ${k(kg)} kg`)
+  const texto = [`*Plano de ração – ${dataBR(hoje())}*`, ...blocos, ['*Total do dia*', ...totais].join('\n')].join('\n\n')
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(texto); setMsg('Copiado! É só colar no WhatsApp.') }
+    catch {
+      setAberto(true)
+      setTimeout(() => { const ta = document.getElementById('texto-plano-whats'); ta?.select(); try { document.execCommand('copy'); setMsg('Copiado! É só colar no WhatsApp.') } catch { setMsg('Selecione o texto e copie.') } }, 50)
+    }
+    setTimeout(() => setMsg(''), 4000)
+  }
+  if (!blocos.length) return null
+  return (
+    <section className="p-bloco">
+      <div className="e-acoes">
+        <button className="p-acao" onClick={copiar}>📋 Copiar texto para WhatsApp</button>
+        <button className="p-acao sec" onClick={() => setAberto(!aberto)}>{aberto ? 'Esconder texto' : 'Ver texto'}</button>
+        {msg && <span className="p-msg">{msg}</span>}
+      </div>
+      {aberto && <textarea id="texto-plano-whats" className="texto-whats" readOnly value={texto} rows={Math.min(40, texto.split('\n').length + 1)} />}
+      <p className="p-nota">Plano que vale hoje em cada viveiro (o salvo: depois de mudar a tabela abaixo, salve antes de copiar), por trato, com a ração das bandejas de checagem. Para o operador que não usa o aplicativo.</p>
+    </section>
+  )
+}
+
 // ---------- Plano de ração: todos os viveiros lado a lado, editável ----------
 export function PlanoTabela({ viveiros, racoes, tratosPadrao, onSalvar, onDetalhar }) {
   const cultivo = viveiros.filter((v) => v.emCultivo)
@@ -200,6 +245,7 @@ export function PlanoTabela({ viveiros, racoes, tratosPadrao, onSalvar, onDetalh
   if (!cultivo.length) return <div className="painel"><p className="p-vazio">Nenhum viveiro em cultivo.</p></div>
   return (
     <div className="painel">
+      <PlanoWhatsApp cultivo={cultivo} racoes={racoes} />
       <section className="p-bloco">
         <h2>Plano de ração dos viveiros em cultivo</h2>
         <div className="p-tabela">

@@ -29,7 +29,7 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   lista com fora da faixa em vermelho), **Ocorrências** (mortalidade e % das PL, por tipo, lista), **Insumos** (matriz produto × viveiro, lista).
   Painel · Viveiros e ciclos (tabela de todos + formulário do escolhido) · Plano de ração (**todos os viveiros lado a lado,
   editável**: sobrevivência, ração, kg/dia, ±%, tratos, vale a partir de, recado; salva só as linhas alteradas; mesmo nº
-  de tratos → reparte na proporção do plano atual; "detalhar" abre o formulário com divisão manual) · Despescas
+  de tratos → reparte na proporção do plano atual; "detalhar" abre o formulário com divisão manual; **📋 Copiar texto para WhatsApp** (10/12/2026, pedido do Antônio, para operador sem o app: `PlanoWhatsApp` em Escritorio.jsx — plano salvo que vale hoje, por viveiro: ração, kg/dia, cada trato com lanço + bandejas da checagem, recado, plano de amanhã se houver, e total por ração)) · Despescas
   (previsões e lançamento + tabela **Despescas realizadas** (03/12/2026, pedido do Antônio; `DespescasRealizadas` em App.jsx): viveiro, data, tipo,
   dias, biomassa, peso, camarões, sobrevivência, FCA, cliente, NF, valor (NF-e autorizada; antigas = faturamento do Meu Pescado; sem nota = previsão),
   R$/kg, quem lançou, total; filtro 90 dias/6 meses/1 ano/tudo; no coletor (gestor) é a aba "Realizadas") · Estoque (tabela com saldo, mínimo, dias pelo plano, **preço médio** e valor + Entrada/Contagem/
