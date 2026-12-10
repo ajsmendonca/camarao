@@ -592,3 +592,7 @@ section .secao { margin-top: 6px; }
 /* período do rateio de cada despesa (10/12/2026) */
 .p-per { background: none; border: 1px dashed var(--cinza, #888); border-radius: 8px; padding: 3px 8px; font-size: 12px; white-space: nowrap; color: inherit; cursor: pointer; }
 .p-per.editado { border-style: solid; border-color: var(--mar, #0b5f73); font-weight: 700; }
+.p-imp-comp { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 12px; margin-bottom: 8px; }
+.p-imp-comp label { display: flex; flex-direction: column; font-size: 13px; gap: 2px; }
+.p-imp-comp input { width: 70px; padding: 6px 8px; border-radius: 8px; border: 2px solid var(--linha); }
+.p-sit.imposto { background: #f3e8ff; color: #5b2a86; }

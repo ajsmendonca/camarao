@@ -8,8 +8,9 @@ const dataBR = (iso) => iso ? String(iso).slice(0, 10).split('-').reverse().join
 const PLANOS_MATERIAL = [15368, 16636, 16938]   // Ração, Larva do Camarão, Insumos de viveiro
 const DESTINOS = {
   estoque: 'Entrada no estoque', ja_no_estoque: 'Já contabilizada (estoque inicial ou povoamento)', ciclo: 'Custo direto de um ciclo',
-  rateio: 'Custo comum (rateio)', ignorar: 'Não é custo da produção',
+  rateio: 'Custo comum (rateio)', imposto: 'Imposto da venda', ignorar: 'Não é custo da produção',
 }
+export const TIPOS_IMPOSTO = { pis: 'PIS', cofins: 'COFINS', icms: 'ICMS', fecoep: 'FECOEP', irpj: 'IRPJ', csll: 'CSLL', inss: 'INSS sobre faturamento', outro: 'Outro' }
 export const custoTotal = (c) => (c ? c.racao + c.insumos + c.pos_larva + c.comum + c.direto : null)
 
 export function CustosViveiros({ viveiros, custos, primeiraNota }) {
@@ -66,6 +67,7 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
     if (n.centro_custo_id === 1829) return { k: 'investimento', t: 'Investimento (fora do lote)' }
     if (entradasDe(n.apresentame_id).length) return { k: 'estoque', t: DESTINOS.estoque }
     const d = destinos[n.apresentame_id]
+    if (d?.destino === 'imposto') return { k: 'imposto', t: `Imposto da venda: ${TIPOS_IMPOSTO[d.imposto_tipo] || d.imposto_tipo}${d.valor_imposto != null && Number(d.valor_imposto) < n.valor ? ` (${reais2(d.valor_imposto)}; resto no rateio)` : ''}` }
     if (d) return { k: d.destino, t: d.destino === 'ciclo' ? `Direto: ${viveiros.find((v) => v.ciclo?.id === d.ciclo_id)?.codigo || 'ciclo'}` : DESTINOS[d.destino] }
     if (PLANOS_MATERIAL.includes(Number(n.plano_id))) return { k: 'provisoria', t: 'A classificar (provisório no rateio)' }
     return { k: 'rateio', t: 'Custo comum (rateio)' }
@@ -75,13 +77,20 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
   const [partes, setPartes] = useState({})
   const [editPer, setEditPer] = useState(null)
   const [verRateio, setVerRateio] = useState(0)
+  const [vendas, setVendas] = useState([])
   useEffect(() => {
     if (MODO_DEMO) return
     Promise.all([
       supabase.from('vw_notas_rateio').select('apresentame_id, periodo_ini, periodo_fim, periodo_editado'),
       supabase.from('vw_rateio_por_nota').select('apresentame_id, codigo, valor'),
-    ]).then(([p, r]) => {
-      setPeriodos(Object.fromEntries((p.data || []).map((x) => [x.apresentame_id, x])))
+      supabase.from('vw_imposto_guias').select('apresentame_id, ini, fim'),
+      supabase.from('vw_vendas').select('venda_id, data, valor, descricao'),
+    ]).then(([p, r, g, v]) => {
+      setPeriodos({
+        ...Object.fromEntries((g.data || []).map((x) => [x.apresentame_id, { apresentame_id: x.apresentame_id, periodo_ini: x.ini, periodo_fim: x.fim, imposto: true }])),
+        ...Object.fromEntries((p.data || []).map((x) => [x.apresentame_id, x])),
+      })
+      setVendas((v.data || []).map((x) => ({ ...x, valor: Number(x.valor) })))
       const m = {}
       for (const x of r.data || []) (m[x.apresentame_id] ||= []).push({ ...x, valor: Number(x.valor) })
       Object.values(m).forEach((l) => l.sort((a, b) => a.codigo.localeCompare(b.codigo)))
@@ -132,8 +141,11 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
       const { error } = await supabase.from('estoque_movimentos').insert(rows)
       if (error) return setMsg({ erro: true, texto: error.message })
     }
+    if (destino === 'imposto' && (!extra.tipo || Number.isNaN(extra.valorImposto) || extra.valorImposto != null && (extra.valorImposto <= 0 || extra.valorImposto > n.valor)))
+      return setMsg({ erro: true, texto: 'Escolha o imposto e, se só parte da guia for da venda, um valor entre zero e o valor da guia.' })
     const { error } = await supabase.from('financeiro_destino').upsert({ apresentame_id: n.apresentame_id, destino,
-      ciclo_id: destino === 'ciclo' ? extra.ciclo : null, definido_por: usuario }, { onConflict: 'apresentame_id' })
+      ciclo_id: destino === 'ciclo' ? extra.ciclo : null, imposto_tipo: destino === 'imposto' ? extra.tipo : null,
+      valor_imposto: destino === 'imposto' ? extra.valorImposto : null, definido_por: usuario }, { onConflict: 'apresentame_id' })
     if (error) return setMsg({ erro: true, texto: error.message })
     setAberta(null); setMsg({ texto: 'Nota classificada.' }); onAlterado()
   }
@@ -167,7 +179,8 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
               </tr>,
               editPer === n.apresentame_id && periodos[n.apresentame_id] && (
                 <tr key={n.apresentame_id + 'p'} className="p-form-linha"><td colSpan={8}>
-                  <PeriodoRateio nota={n} per={periodos[n.apresentame_id]} partes={partes[n.apresentame_id] || []}
+                  <PeriodoRateio nota={n} per={periodos[n.apresentame_id]} partes={partes[n.apresentame_id] || []} vendas={vendas}
+                    imposto={destinos[n.apresentame_id]?.destino === 'imposto'}
                     onSalvar={(i, f) => salvarPeriodo(n, i, f)} onFechar={() => setEditPer(null)} />
                 </td></tr>
               ),
@@ -191,7 +204,7 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
 }
 
 // período do rateio de uma despesa: atalhos (mês da competência, mês anterior, trimestre, ano) e datas livres
-function PeriodoRateio({ nota, per, partes, onSalvar, onFechar }) {
+function PeriodoRateio({ nota, per, partes, vendas = [], imposto, onSalvar, onFechar }) {
   const [ini, setIni] = useState(per.periodo_ini)
   const [fim, setFim] = useState(per.periodo_fim)
   const ref = String(nota.competencia || nota.data).slice(0, 10)
@@ -207,8 +220,12 @@ function PeriodoRateio({ nota, per, partes, onSalvar, onFechar }) {
   const ok = ini && fim && fim >= ini
   return (
     <div className="p-classif">
-      <p className="p-nota">Esta despesa é dividida por <b>hectare × dia</b> entre os ciclos abertos no período (preparação e cultivo).
-        Competência no Apresenta.me: <b>{dataBR(ref)}</b>.</p>
+      <p className="p-nota">{imposto
+        ? <>Guia de imposto: o período é o <b>mês das vendas</b> a que ela se refere (padrão: mês anterior à competência). A parte da venda é dividida entre as vendas do período, proporcional ao valor de cada uma.</>
+        : <>Esta despesa é dividida por <b>hectare × dia</b> entre os ciclos abertos no período (preparação e cultivo).</>}
+        {' '}Competência no Apresenta.me: <b>{dataBR(ref)}</b>.</p>
+      {imposto && (() => { const vs = vendas.filter((v) => v.data >= per.periodo_ini && v.data <= per.periodo_fim); const t = vs.reduce((s, v) => s + v.valor, 0)
+        return <p className="p-nota"><b>Vendas do período salvo:</b> {vs.length ? vs.map((v) => `${v.descricao} ${dataBR(v.data).slice(0, 5)} ${reais2(v.valor)}`).join(' · ') + ` · total ${reais2(t)}` : 'nenhuma venda nesse período — a guia não é distribuída; confira o período.'}</p> })()}
       <div className="p-filtros">{atalhos.map(([t, [i, f]]) => (
         <button key={t} className={ini === i && fim === f ? 'sel' : ''} onClick={() => { setIni(i); setFim(f) }}>{t}</button>))}</div>
       <div className="p-linha-ent">
@@ -216,12 +233,12 @@ function PeriodoRateio({ nota, per, partes, onSalvar, onFechar }) {
         <label>até <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} /></label>
       </div>
       {!ok && <p className="p-nota p-erro-txt">A data final tem de ser igual ou depois da inicial.</p>}
-      <p className="p-nota"><b>Divisão no período salvo</b> ({dataBR(per.periodo_ini)} a {dataBR(per.periodo_fim)}):{' '}
+      {(!imposto || partes.length > 0) && <p className="p-nota"><b>{imposto ? 'Resto da guia (rateio)' : 'Divisão no período salvo'}</b> ({dataBR(per.periodo_ini)} a {dataBR(per.periodo_fim)}):{' '}
         {partes.length ? partes.map((x) => `${x.codigo.slice(0, 3)}${partes.filter((y) => y.codigo.slice(0, 3) === x.codigo.slice(0, 3)).length > 1 ? ` (ciclo de ${dataBR(x.codigo.slice(4)).slice(0, 5)})` : ''} ${reais2(x.valor)}`).join(' · ') : 'nenhum ciclo aberto nesse período — a despesa fica sem ciclo'}
-        {partes.length > 0 && <> · <b>total {reais2(total)}</b></>}</p>
+        {partes.length > 0 && <> · <b>total {reais2(total)}</b></>}</p>}
       <div className="p-filtros">
         <button className="p-acao" disabled={!ok} onClick={() => onSalvar(ini, fim)}>Salvar período</button>
-        {per.periodo_editado && <button className="p-acao sec" onClick={() => onSalvar(null)}>Voltar ao mês da competência</button>}
+        {per.periodo_editado && <button className="p-acao sec" onClick={() => onSalvar(null)}>{imposto ? 'Voltar ao padrão (mês anterior)' : 'Voltar ao mês da competência'}</button>}
         <button className="p-acao sec" onClick={onFechar}>Fechar</button>
       </div>
     </div>
@@ -254,6 +271,10 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
   const unid = (id) => produtos.find((p) => p.id === id)?.unidade || ''
   const verFoto = async (r) => { try { window.open(await urlFotoRecebimento(r.foto_path), '_blank') } catch (e) { alert('Não foi possível abrir a foto: ' + e.message) } }
   const [ciclo, setCiclo] = useState('')
+  // guia de imposto: tipo sugerido pelo plano/descrição; INSS costuma misturar folha e venda → informar só a parte da venda
+  const txt = `${nota.plano_nome || ''} ${nota.descricao || ''}`.toLowerCase()
+  const [tipoImp, setTipoImp] = useState(Object.keys(TIPOS_IMPOSTO).find((k) => k !== 'outro' && txt.includes(k)) || '')
+  const [parteImp, setParteImp] = useState('')
   const num = (s) => { const t = String(s ?? '').trim(); if (!t) return null; const n = Number(t.replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : NaN }
   const prods = produtos.filter((p) => p.ativo !== false).sort((a, b) => (a.categoria === sugest ? -1 : 0) - (b.categoria === sugest ? -1 : 0) || a.nome.localeCompare(b.nome))
   const abertos = viveiros.filter((v) => v.ciclo)
@@ -261,13 +282,22 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
   const salvar = () => onSalvar(destino, destino === 'estoque' && modoEst === 'ligar' ? {
     ligar: recs.filter((r) => marcados.includes(r.id)).map((r) => ({ id: r.id, valor: Math.round(valorDe(r) * 100) / 100 })),
   } : {
-    ciclo,
+    ciclo, tipo: tipoImp, valorImposto: num(parteImp),
     linhas: linhas.map((l) => ({ produto: l.produto, q: (num(l.q) || 0) * fator(l.produto), v: l.v === '' ? null : num(l.v) })),
   })
   return (
     <div className="p-classif">
       <div className="p-filtros">{Object.entries(DESTINOS).map(([k, t]) => (
         <button key={k} className={destino === k ? 'sel' : ''} onClick={() => setDestino(k)}>{t}</button>))}</div>
+      {destino === 'imposto' && (<>
+        <div className="p-filtros">{Object.entries(TIPOS_IMPOSTO).map(([k, t]) => (
+          <button key={k} className={tipoImp === k ? 'sel' : ''} onClick={() => setTipoImp(k)}>{t}</button>))}</div>
+        <div className="p-linha-ent"><label>Parte desta guia que é da venda (R$) <input inputMode="decimal" value={parteImp}
+          placeholder={`toda: ${Number(nota.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`} onChange={(e) => setParteImp(e.target.value)} /></label></div>
+        <small className="p-nota">Sai do custo dos ciclos e passa a ser imposto das vendas do mês a que a guia se refere (padrão: mês anterior à
+          competência; dá para mudar no período). Guia mista (ex.: INSS da folha + sobre faturamento): informe só a parte da venda — o resto
+          continua como custo comum (rateio).</small>
+      </>)}
       {destino === 'estoque' && recebimentos.length > 0 && (
         <div className="p-filtros">
           <button className={modoEst === 'ligar' ? 'sel' : ''} onClick={() => setModoEst('ligar')}>Ligar a recebimento já lançado</button>
@@ -360,12 +390,13 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
         if (res.error) throw res.error
         const ids = res.data.map((r) => r.ciclo_id)
         if (!ids.length) return setLinhas([])
-        const [cus, desp, prev] = await Promise.all([
+        const [cus, desp, prev, impC] = await Promise.all([
           supabase.from('vw_custo_ciclo').select('*').in('ciclo_id', ids),
           supabase.from('despescas').select('id, ciclo_id, biomassa_kg, previsao_id').in('ciclo_id', ids),
           supabase.from('previsoes_despesca').select('id, preco_kg_prev').in('ciclo_id', ids),
+          supabase.from('vw_imposto_ciclo').select('*').in('ciclo_id', ids),
         ])
-        const e1 = [cus, desp, prev].find((r) => r.error)?.error
+        const e1 = [cus, desp, prev, impC].find((r) => r.error)?.error
         if (e1) throw e1
         const dIds = desp.data.map((d) => d.id)
         const nf = dIds.length ? await supabase.from('notas_fiscais').select('numero, serie, despesca_id, valor_total, valor_icms')
@@ -386,8 +417,11 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
             }
           })
           const kg = Number(r.biomassa_despescada_kg || 0)
-          const imp = venda * impostoPct / 100
-          return { r, c, custo, venda, icms, estimada, notas, kg, imp, res: venda ? venda - imp - custo : null }
+          // impostos por nota: guia real do mês das vendas quando já classificada; senão estimativa por imposto (Configurações)
+          const ic = impC.data.find((x) => x.ciclo_id === r.ciclo_id)
+          const imp = ic ? Number(ic.imposto || 0) : venda * impostoPct / 100
+          const impReal = ic ? Number(ic.imposto_real || 0) : 0
+          return { r, c, custo, venda, icms, estimada, notas, kg, imp, impReal, tiposReais: ic?.tipos_reais, res: venda ? venda - imp - custo : null }
         }))
       } catch (e) { setErro(e.message || String(e)) }
     })()
@@ -402,8 +436,8 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
         <thead><tr><th>Ciclo</th><th /><th className="n">Dias (cult.)</th><th className="n">Despescado</th><th className="n">Sobrev.</th><th className="n">FCA</th>
           <th className="n">Venda</th><th className="n">R$/kg</th><th className="n">Ração</th><th className="n">Insumos</th><th className="n">Pós-larva</th>
           <th className="n">Comum</th><th className="n">Direto</th><th className="n">Custo</th><th className="n">Custo/kg</th>
-          <th className="n">Impostos est. ({String(impostoPct).replace('.', ',')}%)</th><th className="n">ICMS na NF</th><th className="n">Resultado est.</th><th className="n">Result./kg</th></tr></thead>
-        <tbody>{linhas.map(({ r, c, custo, venda, icms, estimada, notas, kg, imp, res }) => (
+          <th className="n">Impostos</th><th className="n">ICMS na NF</th><th className="n">Resultado est.</th><th className="n">Result./kg</th></tr></thead>
+        <tbody>{linhas.map(({ r, c, custo, venda, icms, estimada, notas, kg, imp, impReal, tiposReais, res }) => (
           <tr key={r.ciclo_id}>
             <td><b>{r.viveiro}</b> <small className="fonte">{dataBR(r.data_inicio)} a {dataBR(r.data_fim)}</small>
               {c.custo_provisorio && <span className="selo-prov" title={`Aguardando nota: ${c.aguardando_nota}`}>provisório</span>}</td>
@@ -417,7 +451,8 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
             <td className="n">{reais(c.racao)}</td><td className="n">{reais(c.insumos)}</td><td className="n">{reais(c.pos_larva)}</td>
             <td className="n">{reais(c.comum)}</td><td className="n">{Number(c.direto) ? reais(c.direto) : '–'}</td>
             <td className="n"><b>{reais(custo)}</b></td><td className="n">{porKg(custo, kg)}</td>
-            <td className="n">{venda ? reais(imp) : '–'}</td><td className="n">{icms ? reais(icms) : '–'}</td>
+            <td className="n">{venda ? reais(imp) : '–'}{venda > 0 && <><br /><small className="fonte">{(imp / venda * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% · {impReal
+              ? `real: ${tiposReais}${impReal < imp - 0.5 ? '; resto estimado' : ''}` : 'estimado (guias ainda não pagas)'}</small></>}</td><td className="n">{icms ? reais(icms) : '–'}</td>
             <td className={`n ${res == null ? '' : res >= 0 ? 'pos' : 'neg'}`}><b>{res == null ? '–' : reais(res)}</b></td>
             <td className="n">{res == null ? '–' : porKg(res, kg)}</td>
           </tr>))}</tbody>
@@ -426,7 +461,9 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
         Venda = notas fiscais autorizadas das despescas do ciclo (sem nota: preço da previsão × kg despescado). Custo = ração e insumos pelo custo
         médio móvel, pós-larva, despesas do Apresenta.me rateadas por hectare × dia enquanto o ciclo esteve aberto e custos diretos.
         <b> Atenção:</b> o Apresenta.me só tem despesas a partir de 01/10/2026 — ciclos que começaram antes ficam com a despesa comum incompleta.
-        Resultado est. = venda − impostos (% configurado) − custo; o ICMS destacado na nota é mostrado para comparar.</p>
+        Impostos = guias do Apresenta.me classificadas como "Imposto da venda", divididas entre as vendas do mês a que se referem; enquanto a
+        guia não existe, estimativa por imposto (Configurações › Impostos). Resultado est. = venda − impostos − custo; o ICMS destacado na nota é
+        mostrado para comparar.</p>
     </section>
   )
 }

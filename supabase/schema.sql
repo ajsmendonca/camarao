@@ -1298,3 +1298,113 @@ with pesos as (
 )
 select apresentame_id, ciclo_id, codigo, round(valor * peso / nullif(sum(peso) over (partition by apresentame_id), 0), 2) as valor
 from pesos;
+
+-- ============================================================================================
+-- Impostos da venda por nota (10/12/2026, pedido do Antônio: imposto real em vez de % fixo; "tem que incluir o INSS sobre faturamento").
+-- Guias de imposto do Apresenta.me são classificadas como destino 'imposto' (tipo + parte que é da venda; o resto da guia — ex.: INSS da
+-- folha — continua no rateio). O período da guia (padrão: mês anterior à competência) diz de que vendas ela é: o valor é dividido entre as
+-- vendas do período, proporcional ao valor. Onde não há guia do tipo, vale a estimativa por imposto (configuracoes.imposto_venda.componentes).
+-- ============================================================================================
+alter table financeiro_destino drop constraint if exists financeiro_destino_destino_check;
+alter table financeiro_destino add constraint financeiro_destino_destino_check
+  check (destino in ('estoque','ja_no_estoque','ciclo','rateio','ignorar','imposto'));
+alter table financeiro_destino add column if not exists imposto_tipo text
+  check (imposto_tipo in ('pis','cofins','icms','fecoep','irpj','csll','inss','outro'));
+alter table financeiro_destino add column if not exists valor_imposto numeric(14,2);
+alter table financeiro_destino drop constraint if exists financeiro_destino_imposto_check;
+alter table financeiro_destino add constraint financeiro_destino_imposto_check check (destino <> 'imposto' or imposto_tipo is not null);
+
+-- estimativa por imposto (% da venda); pct = soma (usado nas telas que só precisam do total)
+update configuracoes set valor = jsonb_build_object('pct', 9.56, 'componentes',
+  jsonb_build_object('pis', 0.65, 'cofins', 3.00, 'icms', 1.38, 'fecoep', 0.20, 'irpj', 1.20, 'csll', 1.08, 'inss', 2.05))
+where chave = 'imposto_venda' and not (valor ? 'componentes');
+
+-- período: despesa comum = mês da competência; guia de imposto = mês anterior à competência (paga no mês seguinte ao das vendas)
+create or replace view vw_notas_rateio with (security_invoker = true) as
+select f.apresentame_id, coalesce(f.competencia, f.data) as data_ref,
+  (case when d.destino = 'imposto' then f.valor - coalesce(d.valor_imposto, f.valor) else f.valor end)::numeric(14,2) as valor,
+  f.plano_id, f.plano_nome, f.pessoa_nome, f.descricao,
+  (d.destino is null and f.plano_id in (15368, 16636, 16938)) as provisoria,
+  coalesce(p.inicio, date_trunc('month', coalesce(f.competencia, f.data) - case when d.destino = 'imposto' then interval '1 month' else interval '0' end)::date) as periodo_ini,
+  coalesce(p.fim, (date_trunc('month', coalesce(f.competencia, f.data) - case when d.destino = 'imposto' then interval '1 month' else interval '0' end) + interval '1 month - 1 day')::date) as periodo_fim,
+  (p.apresentame_id is not null) as periodo_editado
+from financeiro_lancamentos f
+left join financeiro_destino d on d.apresentame_id = f.apresentame_id
+left join financeiro_periodo p on p.apresentame_id = f.apresentame_id
+where f.tipo = 'debit' and coalesce(f.centro_custo_id, 0) <> 1829
+  and (coalesce(d.destino, 'rateio') = 'rateio' or (d.destino = 'imposto' and f.valor - coalesce(d.valor_imposto, f.valor) > 0))
+  and not exists (select 1 from estoque_movimentos m where m.apresentame_id = f.apresentame_id);
+
+-- todas as vendas (base da divisão das guias): NF-e autorizadas em produção, vendas do Meu Pescado e despescas sem nota (previsão)
+create or replace view vw_vendas with (security_invoker = true) as
+select 'nf:' || n.id as venda_id, d.ciclo_id, (n.emitida_em at time zone 'America/Sao_Paulo')::date as data, n.valor_total as valor,
+  'NF ' || n.numero as descricao, 'nf' as origem
+from notas_fiscais n left join despescas d on d.id = n.despesca_id
+where n.status = 'autorizada' and n.ambiente = 1
+union all
+select 'hist:' || h.id, d.ciclo_id, d.data, h.faturamento, coalesce(h.nota_fiscal, 'sem NF') || ' (Meu Pescado)', 'meu_pescado'
+from vendas_historico h join despescas d on d.id = h.despesca_id
+where h.faturamento > 0
+union all
+select 'prev:' || d.id, d.ciclo_id, d.data, p.preco_kg_prev * d.biomassa_kg, 'despesca sem nota (previsão)', 'previsao'
+from despescas d join previsoes_despesca p on p.id = d.previsao_id
+where p.preco_kg_prev > 0
+  and not exists (select 1 from notas_fiscais n where n.despesca_id = d.id and n.status = 'autorizada' and n.ambiente = 1)
+  and not exists (select 1 from vendas_historico h where h.despesca_id = d.id);
+
+-- guias de imposto classificadas, com o período das vendas a que se referem
+create or replace view vw_imposto_guias with (security_invoker = true) as
+select f.apresentame_id, d.imposto_tipo as tipo, coalesce(d.valor_imposto, f.valor) as valor, f.descricao, coalesce(f.competencia, f.data) as data_ref,
+  coalesce(p.inicio, date_trunc('month', coalesce(f.competencia, f.data) - interval '1 month')::date) as ini,
+  coalesce(p.fim, (date_trunc('month', coalesce(f.competencia, f.data) - interval '1 month') + interval '1 month - 1 day')::date) as fim
+from financeiro_destino d
+join financeiro_lancamentos f on f.apresentame_id = d.apresentame_id
+left join financeiro_periodo p on p.apresentame_id = d.apresentame_id
+where d.destino = 'imposto';
+
+-- imposto de cada venda, por tipo: real (guia do período) ou estimado (% configurado)
+create or replace view vw_imposto_venda with (security_invoker = true) as
+with cfg as (
+  select c.key as tipo, c.value::numeric as pct
+  from configuracoes, jsonb_each_text(coalesce(valor -> 'componentes', '{}'::jsonb)) c where chave = 'imposto_venda'
+), base as (
+  select g.*, (select sum(v.valor) from vw_vendas v where v.data between g.ini and g.fim) as vendas_periodo from vw_imposto_guias g
+), reais as (
+  select v.venda_id, g.tipo, sum(g.valor * v.valor / nullif(g.vendas_periodo, 0)) as valor
+  from vw_vendas v join base g on v.data between g.ini and g.fim group by v.venda_id, g.tipo
+), tipos as (select tipo from cfg union select distinct tipo from vw_imposto_guias)
+select v.venda_id, v.ciclo_id, v.data, v.valor as venda, v.descricao, t.tipo, (r.valor is not null) as real,
+  round(coalesce(r.valor, v.valor * coalesce(c.pct, 0) / 100), 2) as imposto
+from vw_vendas v cross join tipos t
+left join reais r on r.venda_id = v.venda_id and r.tipo = t.tipo
+left join cfg c on c.tipo = t.tipo;
+
+create or replace view vw_imposto_ciclo with (security_invoker = true) as
+select ciclo_id, sum(imposto) as imposto, sum(imposto) filter (where real) as imposto_real, sum(imposto) filter (where not real) as imposto_estimado,
+  string_agg(distinct tipo, ', ') filter (where real) as tipos_reais
+from vw_imposto_venda where ciclo_id is not null group by ciclo_id;
+
+-- histórico: ciclos do sistema usam o imposto por nota (real ou estimado por tipo)
+create or replace view vw_ciclo_financeiro_historico with (security_invoker = true) as
+select d.ciclo_id, sum(h.faturamento) as faturamento, sum(h.custo) as custo, sum(h.resultado) as resultado,
+  string_agg(distinct cl.nome, ', ') as clientes, string_agg(distinct h.nota_fiscal, ', ') as notas, min(h.origem) as origem
+from vendas_historico h join despescas d on d.id = h.despesca_id left join clientes cl on cl.id = h.cliente_id
+group by d.ciclo_id
+union all
+select v.ciclo_id, v.faturamento, cc.racao + cc.insumos + cc.pos_larva + cc.comum + cc.direto as custo,
+  v.faturamento - coalesce(ic.imposto, v.faturamento * coalesce((select (valor ->> 'pct')::numeric from configuracoes where chave = 'imposto_venda'), 0) / 100)
+    - (cc.racao + cc.insumos + cc.pos_larva + cc.comum + cc.direto) as resultado,
+  v.clientes, v.notas, 'Sistema' as origem
+from (
+  select d.ciclo_id, sum(coalesce(nf.valor, p.preco_kg_prev * d.biomassa_kg)) as faturamento,
+    string_agg(distinct coalesce(nf.cliente, cl.nome), ', ') as clientes, string_agg(distinct nf.numeros, ', ') as notas
+  from despescas d
+  left join (select despesca_id, sum(valor_total) as valor, string_agg(numero::text, ', ') as numeros, min(destinatario ->> 'nome') as cliente
+             from notas_fiscais where status = 'autorizada' and ambiente = 1 group by despesca_id) nf on nf.despesca_id = d.id
+  left join previsoes_despesca p on p.id = d.previsao_id
+  left join clientes cl on cl.id = p.cliente_id
+  where not exists (select 1 from vendas_historico h where h.despesca_id = d.id)
+  group by d.ciclo_id
+) v
+join vw_custo_ciclo cc on cc.ciclo_id = v.ciclo_id and cc.status = 'encerrado'
+left join vw_imposto_ciclo ic on ic.ciclo_id = v.ciclo_id;

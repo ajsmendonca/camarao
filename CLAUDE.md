@@ -124,6 +124,18 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      COFINS R$ 2.765,43 (3,00%), PIS R$ 599,18 (0,65%), ICMS R$ 1.270,86 (1,38%, após créditos), FECOEP R$ 181,44 (0,20%) = **5,23%**, sem IRPJ/CSLL
      (trimestrais) — bem abaixo dos 13% configurados. A NF sai com PIS/COFINS CST 01 alíquota zero, mas a empresa paga 3,65% (regime cumulativo):
      conferir com o contador.
+   - **Impostos da venda por nota (10/12/2026, pedido do Antônio; "tem que incluir o INSS sobre faturamento")**: guias do Apresenta.me
+     classificadas como destino **`imposto`** (`financeiro_destino.imposto_tipo` pis|cofins|icms|fecoep|irpj|csll|inss|outro e `valor_imposto` =
+     parte da guia que é da venda; o resto — ex.: INSS da folha — continua no rateio pela `vw_notas_rateio`). Período da guia = mês das vendas
+     (padrão: mês anterior à competência; editável como no rateio). Views: `vw_vendas` (NF-e autorizadas em produção + `vendas_historico` +
+     despescas sem nota pela previsão), `vw_imposto_guias`, `vw_imposto_venda` (por venda e tipo: guia real dividida pelas vendas do período,
+     proporcional ao valor; sem guia do tipo → estimativa `configuracoes.imposto_venda.componentes`), `vw_imposto_ciclo`; `vw_ciclo_financeiro_historico`
+     (origem Sistema) usa o imposto por nota. Estimativa (Configurações › Impostos, por imposto; `pct` = soma, usado no Painel para os ciclos abertos):
+     PIS 0,65 · COFINS 3,00 · ICMS efetivo 1,38 · FECOEP 0,20 · IRPJ 1,20 · CSLL 1,08 · **INSS sobre faturamento 2,05** (PJ rural: 1,7 + 0,1 RAT + 0,25 SENAR
+     — conferir com o contador) = **9,56%** (antes 13%). Classificadas em 10/12/2026: PIS/COFINS/ICMS/FECOEP 10/2026 (antes "ignorar") e INSS 10/2026
+     (guia mista R$ 3.016,82: parte da venda **estimada** em 2,05% × R$ 92.181 = R$ 1.889,71; resto R$ 1.127,11 no rateio — conferir na guia).
+     Resultado com impostos estimados (guias de dez ainda não pagas): V05 R$ 28.200, V08 R$ 26.259. Ciclos encerrados (Financeiro) e Fechamento (PDF)
+     mostram imposto real/estimado; Classificar › **Imposto da venda** (tipo + parte da venda).
    - Falta: receitas (vendas lançadas no Apresenta.me ligadas à despesca) → resultado real dos novos ciclos.
    Decidido em 24/11/2026:
    - Empresa: **Barra Maricultura LTDA (business_id 1754)**; hoje todas as despesas vão no centro de custo

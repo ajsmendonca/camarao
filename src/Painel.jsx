@@ -443,26 +443,32 @@ export function TabelaPreco({ tabela, online, onSalvo }) {
   )
 }
 
-// Impostos estimados sobre a venda (% do valor de venda estimado). Gestor/admin alteram.
-export function Impostos({ pct, online, onSalvo }) {
-  const [d, setD] = useState(String(pct).replace('.', ','))
+// Impostos estimados sobre a venda, por imposto (% do valor de venda). Valem enquanto a guia do mês não foi classificada no Financeiro
+// (Notas do Apresenta.me › Imposto da venda) — aí entra o valor real. pct = soma (usado no painel). Gestor/admin alteram.
+const COMP_IMPOSTO = [['pis', 'PIS'], ['cofins', 'COFINS'], ['icms', 'ICMS (efetivo, após créditos)'], ['fecoep', 'FECOEP'], ['irpj', 'IRPJ'], ['csll', 'CSLL'], ['inss', 'INSS sobre faturamento']]
+export function Impostos({ pct, componentes, online, onSalvo }) {
+  const [d, setD] = useState(() => Object.fromEntries(COMP_IMPOSTO.map(([k]) => [k, componentes?.[k] != null ? String(componentes[k]).replace('.', ',') : ''])))
   const [msg, setMsg] = useState(null)
-  const novo = Number(String(d).replace(',', '.'))
-  const valido = d !== '' && Number.isFinite(novo) && novo >= 0 && novo < 100
-  const mudou = valido && novo !== Number(pct)
+  const valores = Object.fromEntries(COMP_IMPOSTO.map(([k]) => [k, d[k] === '' ? 0 : Number(String(d[k]).replace(',', '.'))]))
+  const valido = Object.values(valores).every((v) => Number.isFinite(v) && v >= 0 && v < 50)
+  const total = Math.round(Object.values(valores).reduce((s, v) => s + (v || 0), 0) * 100) / 100
+  const mudou = valido && (JSON.stringify(valores) !== JSON.stringify(Object.fromEntries(COMP_IMPOSTO.map(([k]) => [k, Number(componentes?.[k] || 0)]))))
   return (
     <section className="p-bloco p-preco">
       <h2>Impostos sobre a venda (estimativa)</h2>
+      <div className="p-imp-comp">{COMP_IMPOSTO.map(([k, t]) => (
+        <label key={k}>{t}<span><input value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} inputMode="decimal" /> %</span></label>))}</div>
       <div className="p-preco-campos">
-        <label>Percentual sobre o valor de venda<span><input value={d} onChange={(e) => setD(e.target.value)} inputMode="decimal" /> %</span></label>
+        <b>Total: {fmt(total, 2)}%</b>{!componentes && <small> (antes: {fmt(pct, 2)}% sem detalhe)</small>}
         {mudou && <button type="button" disabled={!online && !MODO_DEMO} onClick={async () => {
           setMsg(null)
-          try { await salvarConfig('imposto_venda', { pct: novo }); setMsg('Percentual salvo.'); onSalvo?.() } catch (e) { setMsg('Não foi possível salvar: ' + (e.message || e)) }
+          try { await salvarConfig('imposto_venda', { pct: total, componentes: valores }); setMsg('Percentuais salvos.'); onSalvo?.() } catch (e) { setMsg('Não foi possível salvar: ' + (e.message || e)) }
         }}>Salvar</button>}
         {msg && <small className="p-msg">{msg}</small>}
       </div>
-      <p className="p-nota">{valido ? `Ex.: venda de R$ 100.000,00 → impostos de ${reais2(1000 * novo)}.` : 'Informe um percentual entre 0 e 99.'}
-        {' '}Entra na tabela de viveiros (Impostos est.) e no Resultado estimado.</p>
+      <p className="p-nota">{valido ? `Ex.: venda de R$ 100.000,00 → impostos de ${reais2(1000 * total)}.` : 'Informe percentuais entre 0 e 50.'}
+        {' '}Vale para os ciclos em aberto (Impostos est. e Resultado estimado) e para as vendas cuja guia ainda não foi classificada.
+        Quando a guia do mês é marcada em Financeiro › Notas do Apresenta.me como <b>Imposto da venda</b>, o valor real substitui a estimativa daquele imposto.</p>
     </section>
   )
 }

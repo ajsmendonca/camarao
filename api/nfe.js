@@ -229,7 +229,7 @@ const ACOES = {
   async fechamento(b, u) {
     const id = b.ciclo_id
     const um = (q) => q.maybeSingle().then(ok)
-    const [ciclo, resumo, custo, povoamentos, despescas, biometrias, racaoDia, movel, produtos, conf, finIni, cfg] = await Promise.all([
+    const [ciclo, resumo, custo, povoamentos, despescas, biometrias, racaoDia, movel, produtos, conf, finIni, cfg, impC] = await Promise.all([
       um(u.db.from('ciclos').select('*').eq('id', id)),
       um(u.db.from('vw_ciclo_resumo').select('*').eq('ciclo_id', id)),
       um(u.db.from('vw_custo_ciclo').select('*').eq('ciclo_id', id)),
@@ -242,6 +242,7 @@ const ACOES = {
       u.db.from('configuracoes').select('chave, valor').in('chave', ['imposto_venda', 'preco_venda']).then(ok),
       um(u.db.from('financeiro_lancamentos').select('data').order('data').limit(1)),
       lerConfig(u.db),
+      um(u.db.from('vw_imposto_ciclo').select('*').eq('ciclo_id', id)),
     ])
     if (!ciclo || !resumo) throw erro('Ciclo não encontrado')
     const cv = Object.fromEntries((conf || []).map((x) => [x.chave, x.valor]))
@@ -296,11 +297,13 @@ const ACOES = {
     if (finIni?.data && ciclo.data_inicio < finIni.data) avisos.push(`As despesas comuns (rateio) só existem no Apresenta.me a partir de ${finIni.data.split('-').reverse().join('/')}; o período anterior do ciclo está sem essas despesas.`)
     if (desp.some((x) => x.estimado)) avisos.push('Despesca sem nota fiscal: valor estimado pelo preço da previsão.')
     if (aberto) avisos.push('Ciclo em andamento: biomassa esperada = PL × sobrevivência estimada × último peso; venda estimada pela previsão de despesca ou pelo preço de tabela.')
-    avisos.push(`Impostos estimados em ${impostoPct.toLocaleString('pt-BR')}% da venda (Configurações). Ração e insumos a custo médio móvel na data do consumo; despesas comuns rateadas por hectare × dia entre os ciclos abertos.`)
+    // ciclo encerrado: imposto por nota (guia real do mês das vendas, ou estimativa por imposto); aberto: % sobre a venda estimada
+    const imposto = !aberto && impC ? { valor: Number(impC.imposto || 0), real: Number(impC.imposto_real || 0), tipos: impC.tipos_reais || '' } : null
+    avisos.push(`${imposto ? (imposto.real ? `Impostos: guias reais (${imposto.tipos}) divididas entre as vendas do mês${imposto.real < imposto.valor - 0.5 ? '; demais impostos estimados' : ''}` : 'Impostos estimados por imposto (guias do mês ainda não pagas)') : `Impostos estimados em ${impostoPct.toLocaleString('pt-BR')}% da venda`} (Configurações › Impostos). Ração e insumos a custo médio móvel na data do consumo; despesas comuns rateadas por hectare × dia entre os ciclos abertos.`)
     const agora = new Date(Date.now() - 3 * 3600e3)
     const pdf = await fechamentoPdf({
       cfg, ciclo, resumo, custo: custo || {}, povoamentos, despescas: desp, biometrias, racaoProdutos, racaoMeses: Object.values(meses),
-      impostoPct, icms: icms || null, vendaEstimada, avisos, usuario: u.nome, hoje: agora.toISOString().slice(0, 10),
+      impostoPct, imposto, icms: icms || null, vendaEstimada, avisos, usuario: u.nome, hoje: agora.toISOString().slice(0, 10),
       geradoEm: agora.toISOString().slice(0, 16).replace('T', ' ').split(' ').map((s, i) => (i ? s : s.split('-').reverse().join('/'))).join(' '),
     })
     return { nome: `Fechamento-${ciclo.codigo}${aberto ? '-parcial' : ''}.pdf`, pdf_base64: pdf.toString('base64') }

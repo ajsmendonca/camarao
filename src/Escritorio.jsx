@@ -371,7 +371,7 @@ export function PaginaConfig({ cad, racoes = [], online, onAlterado, children })
     <div className="painel">
       <div className="p-grade">
         <TabelaPreco key={JSON.stringify(tabela)} tabela={tabela} online={online} onSalvo={onAlterado} />
-        <Impostos key={impostoPct} pct={impostoPct} online={online} onSalvo={onAlterado} />
+        <Impostos key={JSON.stringify(cad.config?.imposto_venda)} pct={impostoPct} componentes={cad.config?.imposto_venda?.componentes} online={online} onSalvo={onAlterado} />
         <Checagem key={JSON.stringify(cad.config?.checagem)} atual={{ pct: 2, trato: 1, ...(cad.config?.checagem || {}) }} online={online} onSalvo={onAlterado} />
         <PrecoPL key={String(cad.config?.preco_pl_milheiro)} valor={Number(cad.config?.preco_pl_milheiro ?? 14)} online={online} onSalvo={onAlterado} />
       </div>

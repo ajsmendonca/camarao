@@ -8,7 +8,7 @@ const dataBR = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().joi
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
 export async function fechamentoPdf(d) {
-  const { cfg, ciclo: c, resumo: r, custo: k, povoamentos, despescas, biometrias, racaoProdutos, racaoMeses, impostoPct, avisos, usuario } = d
+  const { cfg, ciclo: c, resumo: r, custo: k, povoamentos, despescas, biometrias, racaoProdutos, racaoMeses, impostoPct, imposto, avisos, usuario } = d
   const em = cfg?.emitente || {}
   const aberto = c.status !== 'encerrado'
   const doc = new PDFDocument({ size: 'A4', margin: 0, bufferPages: true, info: { Title: `Fechamento do ciclo ${c.codigo}`, Author: em.razao || '' } })
@@ -175,7 +175,7 @@ export async function fechamentoPdf(d) {
   const custos = [['Ração', k.racao], ['Insumos', k.insumos], ['Pós-larva', k.pos_larva], ['Despesas comuns (rateio por ha × dia)', k.comum], ['Custos diretos do ciclo', k.direto]].map(([a, b]) => [a, Number(b || 0)])
   const custo = custos.reduce((s, x) => s + x[1], 0)
   const venda = aberto ? Number(d.vendaEstimada || 0) : despescas.reduce((s, x) => s + (x.valor || 0), 0)
-  const imp = venda * impostoPct / 100
+  const imp = imposto ? imposto.valor : venda * impostoPct / 100
   const res = venda - imp - custo
   const kgBase = kgProd || null
   titulo(aberto ? 'Custos até hoje e resultado estimado' : 'Custos e resultado')
@@ -183,7 +183,7 @@ export async function fechamentoPdf(d) {
   const porKg = (v) => (kgBase ? num(v / kgBase, 2) : '–')
   const linhas = [
     [aberto ? 'Venda estimada (biomassa × preço)' : 'Venda (notas fiscais)', reais(venda), porKg(venda), venda ? '100%' : ''],
-    [`(-) Impostos estimados (${num(impostoPct, 1)}%)`, reais(imp), porKg(imp), pct(imp)],
+    [imposto ? `(-) Impostos (${imposto.real ? (imposto.real < imp - 0.5 ? 'reais + estimados' : 'reais') : 'estimados'})` : `(-) Impostos estimados (${num(impostoPct, 1)}%)`, reais(imp), porKg(imp), pct(imp)],
     ...custos.map(([a, v]) => [`(-) ${a}`, reais(v), porKg(v), pct(v)]),
     ['Custo total', reais(custo), porKg(custo), pct(custo)],
     [aberto ? 'Resultado estimado' : 'Resultado', reais(res), porKg(res), pct(res)],
