@@ -133,7 +133,7 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      (origem Sistema) usa o imposto por nota. Estimativa (Configurações › Impostos, por imposto; `pct` = soma, usado no Painel para os ciclos abertos):
      PIS 0,65 · COFINS 3,00 · ICMS efetivo 1,38 · FECOEP 0,20 · IRPJ 1,20 · CSLL 1,08 · **INSS sobre faturamento 2,05** (PJ rural: 1,7 + 0,1 RAT + 0,25 SENAR
      — conferir com o contador) = **9,56%** (antes 13%). Classificadas em 10/12/2026: PIS/COFINS/ICMS/FECOEP 10/2026 (antes "ignorar") e INSS 10/2026
-     (guia de R$ 3.016,82: primeiro só R$ 1.889,71 = 2,05% na venda; **em 10/12/2026 o Antônio mandou pôr a guia inteira na venda** = 3,27% das vendas de out).
+     (guia mista R$ 3.016,82: parte da venda = 2,05% × R$ 92.181 = R$ 1.889,71 — **confirmado pelo Antônio em 10/12/2026: INSS da venda é 2,05%**; resto R$ 1.127,11 no rateio).
      Resultado com impostos estimados (guias de dez ainda não pagas): V05 R$ 28.200, V08 R$ 26.259. Ciclos encerrados (Financeiro) e Fechamento (PDF)
      mostram imposto real/estimado; Classificar › **Imposto da venda** (tipo + parte da venda).
    - Falta: receitas (vendas lançadas no Apresenta.me ligadas à despesca) → resultado real dos novos ciclos.
