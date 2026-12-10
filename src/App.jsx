@@ -1238,7 +1238,7 @@ function Envios({ lanc, viveiros, ciclos, produtos, clientes, online, onSync, on
 // semSaldo: no escritório o saldo já aparece na tabela ao lado; aqui ficam só os lançamentos do gestor
 function TelaEstoque({ produtos, viveiros, gestor, onSalvar, semSaldo = false }) {
   const [aba, setAba] = useState(semSaldo ? 'entrada' : 'saldo')
-  const salvar = async (tipo, dados) => { await onSalvar(tipo, dados, null, 'estoque'); setAba(semSaldo ? 'entrada' : 'saldo') }
+  const salvar = async (tipo, dados, extra) => { await onSalvar(tipo, dados, extra || null, 'estoque'); setAba(semSaldo ? 'entrada' : 'saldo') }
   const abas = [...(semSaldo ? [] : [['saldo', 'Saldo']]), ...(gestor ? [['entrada', 'Recebimento'], ['ajuste', 'Contagem'], ['produto', 'Produto']] : [])]
   return (
     <div className="form">
