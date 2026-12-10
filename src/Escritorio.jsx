@@ -148,24 +148,27 @@ export function PaginaCiclos({ viveiros, sel, onSel, children }) {
 function PlanoWhatsApp({ cultivo, racoes }) {
   const [aberto, setAberto] = useState(false)
   const [msg, setMsg] = useState('')
+  const [dia, setDia] = useState('hoje')   // hoje | amanha
   const k = (n) => fmt(n, Number(n) % 1 ? 1 : 0)
   const nomeRacao = (id) => racoes.find((p) => p.id === id)?.nome || 'ração não definida'
   const amanha = new Date(Date.now() + 864e5 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)
   const total = {}
-  const blocos = cultivo.filter((v) => v.plano?.kg_dia > 0).map((v) => {
-    const p = v.plano
+  const ehAmanha = dia === 'amanha'
+  const planoDe = (v) => (ehAmanha ? v.planoAmanha : v.plano)
+  const blocos = cultivo.filter((v) => planoDe(v)?.kg_dia > 0).map((v) => {
+    const p = planoDe(v)
     const nome = v.codigo.replace(/^V(\d+)/, 'Ve-$1')
     total[p.produto_id] = (total[p.produto_id] || 0) + Number(p.kg_dia)
-    const tratos = (v.pesagem || (p.tratos || []).map((t) => ({ trato: t.trato, total: Number(t.kg), bandeja: 0, lanco: Number(t.kg) })))
+    const tratos = ((ehAmanha ? v.pesagemAmanha : v.pesagem) || (p.tratos || []).map((t) => ({ trato: t.trato, total: Number(t.kg), bandeja: 0, lanco: Number(t.kg) })))
       .map((t) => `${t.trato}º trato: ${k(t.total)} kg` + (t.bandeja > 0 ? ` (lanço ${k(t.lanco)} + bandejas ${fmt(t.bandeja, 2)})` : ''))
     const linhas = [`*${nome}* – ${nomeRacao(p.produto_id)} – *${k(Number(p.kg_dia))} kg/dia*`, ...tratos]
     if (p.observacao && !p.padrao) linhas.push(`📝 ${p.observacao}`)
     const f = v.planoFuturo
-    if (f && f.data_inicio === amanha) linhas.push(`➡️ A partir de amanhã: ${k(Number(f.kg_dia))} kg/dia${f.produto_id !== p.produto_id ? ` (${nomeRacao(f.produto_id)})` : ''}`)
+    if (!ehAmanha && f && f.data_inicio === amanha) linhas.push(`➡️ A partir de amanhã: ${k(Number(f.kg_dia))} kg/dia${f.produto_id !== p.produto_id ? ` (${nomeRacao(f.produto_id)})` : ''}`)
     return linhas.join('\n')
   })
   const totais = Object.entries(total).map(([id, kg]) => `${nomeRacao(id)}: ${k(kg)} kg`)
-  const texto = [`*Plano de ração – ${dataBR(hoje())}*`, ...blocos, ['*Total do dia*', ...totais].join('\n')].join('\n\n')
+  const texto = [`*Plano de ração – ${ehAmanha ? 'amanhã, ' : ''}${dataBR(ehAmanha ? amanha : hoje())}*`, ...blocos, ['*Total do dia*', ...totais].join('\n')].join('\n\n')
   const copiar = async () => {
     try { await navigator.clipboard.writeText(texto); setMsg('Copiado! É só colar no WhatsApp.') }
     catch {
@@ -178,12 +181,14 @@ function PlanoWhatsApp({ cultivo, racoes }) {
   return (
     <section className="p-bloco">
       <div className="e-acoes">
+        <span className="p-filtros" style={{ marginBottom: 0 }}>{[['hoje', `Hoje (${dataBR(hoje()).slice(0, 5)})`], ['amanha', `Amanhã (${dataBR(amanha).slice(0, 5)})`]].map(([c, r]) =>
+          <button key={c} type="button" className={dia === c ? 'sel' : ''} onClick={() => setDia(c)}>{r}</button>)}</span>
         <button className="p-acao" onClick={copiar}>📋 Copiar texto para WhatsApp</button>
         <button className="p-acao sec" onClick={() => setAberto(!aberto)}>{aberto ? 'Esconder texto' : 'Ver texto'}</button>
         {msg && <span className="p-msg">{msg}</span>}
       </div>
       {aberto && <textarea id="texto-plano-whats" className="texto-whats" readOnly value={texto} rows={Math.min(40, texto.split('\n').length + 1)} />}
-      <p className="p-nota">Plano que vale hoje em cada viveiro (o salvo: depois de mudar a tabela abaixo, salve antes de copiar), por trato, com a ração das bandejas de checagem. Para o operador que não usa o aplicativo.</p>
+      <p className="p-nota">Plano salvo que vale no dia escolhido em cada viveiro — em Amanhã, o plano já lançado para amanhã ou, nos primeiros dias, o padrão do dia seguinte. Depois de mudar a tabela abaixo, salve antes de copiar. Por trato, com a ração das bandejas de checagem. Para o operador que não usa o aplicativo.</p>
     </section>
   )
 }

@@ -196,6 +196,18 @@ export default function App() {
           observacao: `Plano padrão (dia ${diaCultivo} de ${pp.dias})` }
       }
       const planoFuturo = planos.find((x) => x.data_inicio > hoje()) || null
+      // plano de amanhã (texto do WhatsApp): plano lançado que vale amanhã, ou o padrão do dia seguinte de cultivo
+      const amanha = diasAntes(-1)
+      const manualAmanha = planos.find((x) => x.data_inicio <= amanha) || null
+      const kpA = ciclo.status === 'em_cultivo' && (!manualAmanha || manualAmanha.data_inicio < ciclo.data_povoamento) ? kgPadrao(pp, diaCultivo + 1) : null
+      let planoAmanha = manualAmanha
+      if (kpA != null && plPadrao > 0) {
+        const kg = Math.round(kpA * plPadrao / 100000 * 10) / 10, n = Number(pp.tratos) || 4
+        planoAmanha = { id: null, padrao: true, dia: diaCultivo + 1, ciclo_id: ciclo.id, data_inicio: amanha, kg_dia: kg,
+          produto_id: pp.produto_id || manualAmanha?.produto_id || null, sobrevivencia_est: manualAmanha?.sobrevivencia_est ?? null,
+          tratos: Array.from({ length: n }, (_, i) => ({ trato: i + 1, kg: Math.round(kg / n * 10) / 10 })),
+          observacao: `Plano padrão (dia ${diaCultivo + 1} de ${pp.dias})` }
+      }
       const distrib = [
         ...meus.filter((l) => l.tipo === 'biometria' && l.dados.tipo === 'classes').map((l) => l.dados),
         ...(cad.distribuicoes || []).filter((d) => d.ciclo_id === ciclo.id),
@@ -220,7 +232,7 @@ export default function App() {
         ultimaColocacao: colocacoes[0] || null,
         ultimaBio: bios[0] || null,
         uniformidade: distrib ? { cv: cvClasses(distrib.classes), data: distrib.data } : null,
-        plano, planoFuturo,
+        plano, planoFuturo, planoAmanha,
         ultimoProduto: meus.find((l) => l.tipo === 'racao')?.dados.produto_id
           || [...tratosCiclo].sort((x, y) => (y.data + (y.hora || '')).localeCompare(x.data + (x.hora || '')))[0]?.produto_id || plano?.produto_id || null,
         racaoOntem: tratosCiclo.filter((t) => t.data === diasAntes(1)).reduce((s, t) => s + t.kg, 0)
@@ -231,14 +243,17 @@ export default function App() {
       r.kgHoje = r.kgLancoHoje + r.kgBandejaHoje
       // pesagem de cada trato: a ração das bandejas de checagem (% do kg/dia) sai do trato em que a checagem é feita
       const chk = { pct: 2, trato: 1, ...(cad.config.checagem || {}) }
-      if (plano?.tratos?.length) {
-        const tChk = Math.min(Number(chk.trato) || 1, plano.tratos.length)
-        const band = Number(chk.pct) > 0 ? Math.round(plano.kg_dia * Number(chk.pct) / 100 * 100) / 100 : 0
-        r.pesagem = plano.tratos.map((t) => {
+      const pesagemDe = (pl) => {
+        if (!pl?.tratos?.length) return null
+        const tChk = Math.min(Number(chk.trato) || 1, pl.tratos.length)
+        const band = Number(chk.pct) > 0 ? Math.round(pl.kg_dia * Number(chk.pct) / 100 * 100) / 100 : 0
+        return pl.tratos.map((t) => {
           const b = t.trato === tChk ? Math.min(Number(t.kg), band) : 0
           return { trato: t.trato, total: Number(t.kg), bandeja: b, lanco: Math.round((Number(t.kg) - b) * 10) / 10 }
         })
-      } else r.pesagem = null
+      }
+      r.pesagem = pesagemDe(plano)
+      r.pesagemAmanha = pesagemDe(planoAmanha)
       const pesagensHoje = [
         ...meus.filter((l) => l.tipo === 'pesagem' && l.dados.data === hoje()).map((l) => ({ id: l.id, ...l.dados, criado_em: l.criado_em })),
         ...(cad.pesagens || []).filter((x) => x.ciclo_id === ciclo.id && x.data === hoje() && !meus.some((l) => l.id === x.id)),
