@@ -112,6 +112,18 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      seguros Geely/Ranger, peças do Gator, ITR e perícia judicial. No Apresenta.me, PIS/COFINS/ICMS/FECOEP de out/2026 e 2 notas de rebanho
      → `financeiro_destino` = ignorar (o resultado já desconta os impostos estimados). V05: custo R$ 26.644 → R$ 36.391; resultado est.
      R$ 35.163 → ≈ R$ 25.417. Energia: só há a conta de set/2026 no Meu Pescado e out–nov no Apresenta.me (jul/ago faltam nos dois).
+   - **Rateio por período (10/12/2026, pedido do Antônio)** — antes o rateio era só na data de competência (dividido pela área dos ciclos abertos
+     naquele dia). Agora cada despesa comum tem um **período** (padrão: o mês da competência; tabela `financeiro_periodo` guarda o período editado)
+     e é dividida por **hectare × dia** entre os ciclos abertos dentro dele (ciclo aberto conta até o fim do período). `vw_notas_rateio` ganhou
+     `periodo_ini/periodo_fim/periodo_editado`; `vw_custo_rateio` reescrita; `vw_rateio_por_nota` (quanto de cada despesa foi para cada ciclo).
+     Perdas de estoque continuam na data da contagem. Tela: Financeiro › Notas do Apresenta.me, coluna **"Período do rateio"** → abre a divisão
+     por ciclo, atalhos (mês da competência, mês anterior, trimestre, ano, 12 meses) e datas livres; "Voltar ao mês da competência".
+     Efeito da troca: V05 rateio R$ 14.325 → R$ 14.216; V08 R$ 18.146 → R$ 18.007; ciclos que fecharam no meio do mês ganharam a parte do mês.
+     Atenção: no Apresenta.me a competência dos impostos/salários costuma ser a data de pagamento (ex.: PIS/COFINS "mês 10/2026" com competência 09/11).
+   - **Impostos reais de out/2026** (conferido em 10/12/2026): vendas de out R$ 92.181 (despesca 23/10 R$ 18.144 + NF 48 R$ 74.037) →
+     COFINS R$ 2.765,43 (3,00%), PIS R$ 599,18 (0,65%), ICMS R$ 1.270,86 (1,38%, após créditos), FECOEP R$ 181,44 (0,20%) = **5,23%**, sem IRPJ/CSLL
+     (trimestrais) — bem abaixo dos 13% configurados. A NF sai com PIS/COFINS CST 01 alíquota zero, mas a empresa paga 3,65% (regime cumulativo):
+     conferir com o contador.
    - Falta: receitas (vendas lançadas no Apresenta.me ligadas à despesca) → resultado real dos novos ciclos.
    Decidido em 24/11/2026:
    - Empresa: **Barra Maricultura LTDA (business_id 1754)**; hoje todas as despesas vão no centro de custo

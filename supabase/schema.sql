@@ -1235,3 +1235,66 @@ alter table notas_fiscais add column if not exists apresentame_por text;
 insert into configuracoes (chave, valor) values ('apresentame_receita', '{"conta_id": null, "forma": "ticket"}'::jsonb) on conflict (chave) do nothing;
 -- arquivos das notas (DANFE/XML) para anexar no Apresenta.me: privado, só o servidor (service role) grava e gera link temporário
 insert into storage.buckets (id, name, public) values ('notas', 'notas', false) on conflict (id) do nothing;
+
+-- ============================================================================================
+-- Rateio por PERÍODO (10/12/2026, pedido do Antônio: "editar o período dentro de cada despesa; traz de tanto a tanto
+-- automaticamente e depois pode editar"). Cada despesa comum é dividida por hectare × dia entre os ciclos abertos no período.
+-- Padrão: o mês da competência (sem competência, o mês da data). O gestor pode mudar o período (ex.: imposto de out pago em nov,
+-- seguro anual, ITR do ano). Perdas de estoque continuam na data da contagem.
+-- ============================================================================================
+create table if not exists financeiro_periodo (
+  apresentame_id bigint primary key,
+  inicio date not null,
+  fim    date not null,
+  definido_por text,
+  alterado_em timestamptz not null default now(),
+  check (fim >= inicio)
+);
+alter table financeiro_periodo enable row level security;
+drop policy if exists "financeiro_periodo_gestor" on financeiro_periodo;
+create policy "financeiro_periodo_gestor" on financeiro_periodo for all to authenticated using (eh_gestor()) with check (eh_gestor());
+
+create or replace view vw_notas_rateio with (security_invoker = true) as
+select f.apresentame_id, coalesce(f.competencia, f.data) as data_ref, f.valor, f.plano_id, f.plano_nome, f.pessoa_nome, f.descricao,
+  (d.destino is null and f.plano_id in (15368, 16636, 16938)) as provisoria,
+  coalesce(p.inicio, date_trunc('month', coalesce(f.competencia, f.data))::date) as periodo_ini,
+  coalesce(p.fim, (date_trunc('month', coalesce(f.competencia, f.data)) + interval '1 month - 1 day')::date) as periodo_fim,
+  (p.apresentame_id is not null) as periodo_editado
+from financeiro_lancamentos f
+left join financeiro_destino d on d.apresentame_id = f.apresentame_id
+left join financeiro_periodo p on p.apresentame_id = f.apresentame_id
+where f.tipo = 'debit' and coalesce(f.centro_custo_id, 0) <> 1829
+  and coalesce(d.destino, 'rateio') = 'rateio'
+  and not exists (select 1 from estoque_movimentos m where m.apresentame_id = f.apresentame_id);
+
+-- peso de cada ciclo = área × dias em que o ciclo esteve aberto dentro do período (ciclo aberto conta até o fim do período)
+create or replace view vw_custo_rateio with (security_invoker = true) as
+with itens as (
+  select apresentame_id::text as item, periodo_ini as ini, periodo_fim as fim, valor, provisoria from vw_notas_rateio
+  union all
+  select m.ref_id, m.data, m.data, m.quantidade * m.custo_unit, false
+  from custo_estoque_movel() m join estoque_movimentos em on em.id::text = m.ref_id
+  where m.tipo = 'ajuste' and em.quantidade < 0 and m.custo_unit is not null
+), pesos as (
+  select i.item, i.valor, i.provisoria, c.id as ciclo_id,
+    v.area_ha * (least(coalesce(c.data_fim, i.fim), i.fim) - greatest(c.data_inicio, i.ini) + 1) as peso
+  from itens i
+  join ciclos c on c.status <> 'cancelado' and c.data_inicio <= i.fim and coalesce(c.data_fim, i.fim) >= i.ini
+  join viveiros v on v.id = c.viveiro_id
+), partes as (
+  select ciclo_id, provisoria, valor * peso / nullif(sum(peso) over (partition by item), 0) as parte from pesos
+)
+select ciclo_id, sum(parte) as rateio, sum(case when provisoria then parte else 0 end) as rateio_provisorio
+from partes group by ciclo_id;
+
+-- quanto de cada despesa foi para cada ciclo (tela de notas e conferência)
+create or replace view vw_rateio_por_nota with (security_invoker = true) as
+with pesos as (
+  select n.apresentame_id, n.valor, c.id as ciclo_id, c.codigo,
+    v.area_ha * (least(coalesce(c.data_fim, n.periodo_fim), n.periodo_fim) - greatest(c.data_inicio, n.periodo_ini) + 1) as peso
+  from vw_notas_rateio n
+  join ciclos c on c.status <> 'cancelado' and c.data_inicio <= n.periodo_fim and coalesce(c.data_fim, n.periodo_fim) >= n.periodo_ini
+  join viveiros v on v.id = c.viveiro_id
+)
+select apresentame_id, ciclo_id, codigo, round(valor * peso / nullif(sum(peso) over (partition by apresentame_id), 0), 2) as valor
+from pesos;

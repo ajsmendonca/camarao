@@ -589,3 +589,6 @@ section .secao { margin-top: 6px; }
 .nf-apm-box { border: 1px solid #c9d6da; border-radius: 8px; padding: 10px 12px; margin: 10px 0; background: #f7fafb; }
 .nf-apm-box.ok { border-color: #9bc9a8; background: #eef7f0; }
 .nf-apm-box p { margin: 6px 0; }
+/* período do rateio de cada despesa (10/12/2026) */
+.p-per { background: none; border: 1px dashed var(--cinza, #888); border-radius: 8px; padding: 3px 8px; font-size: 12px; white-space: nowrap; color: inherit; cursor: pointer; }
+.p-per.editado { border-style: solid; border-color: var(--mar, #0b5f73); font-weight: 700; }

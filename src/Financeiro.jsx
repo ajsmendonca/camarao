@@ -70,6 +70,32 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
     if (PLANOS_MATERIAL.includes(Number(n.plano_id))) return { k: 'provisoria', t: 'A classificar (provisório no rateio)' }
     return { k: 'rateio', t: 'Custo comum (rateio)' }
   }
+  // período do rateio de cada despesa comum (padrão: mês da competência; o gestor pode mudar) e quanto foi para cada ciclo
+  const [periodos, setPeriodos] = useState({})
+  const [partes, setPartes] = useState({})
+  const [editPer, setEditPer] = useState(null)
+  const [verRateio, setVerRateio] = useState(0)
+  useEffect(() => {
+    if (MODO_DEMO) return
+    Promise.all([
+      supabase.from('vw_notas_rateio').select('apresentame_id, periodo_ini, periodo_fim, periodo_editado'),
+      supabase.from('vw_rateio_por_nota').select('apresentame_id, codigo, valor'),
+    ]).then(([p, r]) => {
+      setPeriodos(Object.fromEntries((p.data || []).map((x) => [x.apresentame_id, x])))
+      const m = {}
+      for (const x of r.data || []) (m[x.apresentame_id] ||= []).push({ ...x, valor: Number(x.valor) })
+      Object.values(m).forEach((l) => l.sort((a, b) => a.codigo.localeCompare(b.codigo)))
+      setPartes(m)
+    })
+  }, [notas, verRateio])
+  const salvarPeriodo = async (n, ini, fim) => {
+    setMsg(null)
+    const { error } = ini == null
+      ? await supabase.from('financeiro_periodo').delete().eq('apresentame_id', n.apresentame_id)
+      : await supabase.from('financeiro_periodo').upsert({ apresentame_id: n.apresentame_id, inicio: ini, fim, definido_por: usuario, alterado_em: new Date().toISOString() }, { onConflict: 'apresentame_id' })
+    if (error) return setMsg({ erro: true, texto: error.message })
+    setEditPer(null); setMsg({ texto: ini == null ? 'Período voltou ao mês da competência.' : 'Período do rateio alterado.' }); setVerRateio((v) => v + 1); onAlterado()
+  }
   const lista = notas.filter((n) => (filtro === 'classificar' ? situacao(n).k === 'provisoria' : true))
   const nClass = notas.filter((n) => situacao(n).k === 'provisoria').length
 
@@ -122,7 +148,7 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
       {msg && <p className={`p-nota ${msg.erro ? 'p-erro-txt' : 'p-ok-txt'}`}>{msg.texto}</p>}
       {lista.length === 0 ? <p className="p-vazio">{filtro === 'classificar' ? 'Nenhuma nota a classificar.' : 'Nenhuma nota sincronizada. Use Cadastros › Sincronizar agora.'}</p> : (
         <div className="p-tabela"><table>
-          <thead><tr><th>Data</th><th>Fornecedor</th><th>Plano</th><th>Descrição</th><th className="n">Valor</th><th>Situação</th><th /></tr></thead>
+          <thead><tr><th>Data</th><th>Fornecedor</th><th>Plano</th><th>Descrição</th><th className="n">Valor</th><th>Situação</th><th>Período do rateio</th><th /></tr></thead>
           <tbody>{lista.map((n) => {
             const s = situacao(n)
             return [
@@ -130,12 +156,23 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
                 <td>{dataBR(n.competencia || n.data)}</td><td className="p-cli">{n.pessoa_nome || '–'}</td><td>{n.plano_nome || '–'}</td>
                 <td className="p-desc" title={n.descricao || ''}>{n.descricao || '–'}</td><td className="n">{reais2(n.valor)}</td>
                 <td><span className={`p-sit ${s.k}`}>{s.t}</span></td>
+                <td>{periodos[n.apresentame_id] ? (
+                  <button className={`p-per ${periodos[n.apresentame_id].periodo_editado ? 'editado' : ''}`} title="Ver a divisão entre os ciclos e mudar o período"
+                    onClick={() => setEditPer(editPer === n.apresentame_id ? null : n.apresentame_id)}>
+                    {dataBR(periodos[n.apresentame_id].periodo_ini).slice(0, 5)} a {dataBR(periodos[n.apresentame_id].periodo_fim)} ✏️</button>
+                ) : <small className="fonte">–</small>}</td>
                 <td>{s.k !== 'investimento' && (s.k === 'provisoria' || s.k === 'rateio' && !destinos[n.apresentame_id]
                   ? <button className="p-acao" onClick={() => setAberta(aberta === n.apresentame_id ? null : n.apresentame_id)}>Classificar</button>
                   : <button className="p-acao sec" onClick={() => desfazer(n)}>Desfazer</button>)}</td>
               </tr>,
+              editPer === n.apresentame_id && periodos[n.apresentame_id] && (
+                <tr key={n.apresentame_id + 'p'} className="p-form-linha"><td colSpan={8}>
+                  <PeriodoRateio nota={n} per={periodos[n.apresentame_id]} partes={partes[n.apresentame_id] || []}
+                    onSalvar={(i, f) => salvarPeriodo(n, i, f)} onFechar={() => setEditPer(null)} />
+                </td></tr>
+              ),
               aberta === n.apresentame_id && (
-                <tr key={n.apresentame_id + 'f'} className="p-form-linha"><td colSpan={7}>
+                <tr key={n.apresentame_id + 'f'} className="p-form-linha"><td colSpan={8}>
                   <Classificar nota={n} viveiros={viveiros} produtos={produtos} recebimentos={recebimentos} onSalvar={(d, x) => classificar(n, d, x)} onFechar={() => setAberta(null)} />
                 </td></tr>
               ),
@@ -146,8 +183,48 @@ export function NotasApresentame({ notas, destinos, entradasNota, recebimentos =
       <p className="p-nota">Entrada no estoque: a quantidade entra no saldo e o valor da nota atualiza o preço médio do produto.
         Já contabilizada: mercadoria que já estava no estoque inicial vindo do Meu Pescado (comprada antes de 24/11/2026) ou pós-larva
         cujo custo já entra pelo povoamento (PL × preço do milheiro) — não entra de novo.
-        Direto: custo só de um viveiro. Comum: rateado por hectare. Não é custo da produção: fica fora dos ciclos.</p>
+        Direto: custo só de um viveiro. Comum: rateado por hectare × dia entre os ciclos abertos no <b>período do rateio</b> — padrão é o mês da
+        competência; toque no período para ver quanto foi para cada ciclo e mudar (ex.: imposto ou salário pago no mês seguinte, seguro anual, ITR).
+        Não é custo da produção: fica fora dos ciclos.</p>
     </section>
+  )
+}
+
+// período do rateio de uma despesa: atalhos (mês da competência, mês anterior, trimestre, ano) e datas livres
+function PeriodoRateio({ nota, per, partes, onSalvar, onFechar }) {
+  const [ini, setIni] = useState(per.periodo_ini)
+  const [fim, setFim] = useState(per.periodo_fim)
+  const ref = String(nota.competencia || nota.data).slice(0, 10)
+  const [a, m] = ref.split('-').map(Number)
+  const ultimo = (ano, mes) => new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10)
+  const mes = (ano, mesN) => { const d = new Date(Date.UTC(ano, mesN - 1, 1)); return [d.toISOString().slice(0, 10), ultimo(d.getUTCFullYear(), d.getUTCMonth() + 1)] }
+  const atalhos = [
+    ['Mês da competência', mes(a, m)], ['Mês anterior', mes(a, m - 1)],
+    ['Trimestre', [mes(a, Math.floor((m - 1) / 3) * 3 + 1)[0], ultimo(a, Math.floor((m - 1) / 3) * 3 + 3)]],
+    ['Ano', [`${a}-01-01`, `${a}-12-31`]], ['12 meses até a competência', [mes(a, m - 11)[0], ultimo(a, m)]],
+  ]
+  const total = partes.reduce((s, x) => s + x.valor, 0)
+  const ok = ini && fim && fim >= ini
+  return (
+    <div className="p-classif">
+      <p className="p-nota">Esta despesa é dividida por <b>hectare × dia</b> entre os ciclos abertos no período (preparação e cultivo).
+        Competência no Apresenta.me: <b>{dataBR(ref)}</b>.</p>
+      <div className="p-filtros">{atalhos.map(([t, [i, f]]) => (
+        <button key={t} className={ini === i && fim === f ? 'sel' : ''} onClick={() => { setIni(i); setFim(f) }}>{t}</button>))}</div>
+      <div className="p-linha-ent">
+        <label>De <input type="date" value={ini} onChange={(e) => setIni(e.target.value)} /></label>
+        <label>até <input type="date" value={fim} onChange={(e) => setFim(e.target.value)} /></label>
+      </div>
+      {!ok && <p className="p-nota p-erro-txt">A data final tem de ser igual ou depois da inicial.</p>}
+      <p className="p-nota"><b>Divisão no período salvo</b> ({dataBR(per.periodo_ini)} a {dataBR(per.periodo_fim)}):{' '}
+        {partes.length ? partes.map((x) => `${x.codigo.slice(0, 3)}${partes.filter((y) => y.codigo.slice(0, 3) === x.codigo.slice(0, 3)).length > 1 ? ` (ciclo de ${dataBR(x.codigo.slice(4)).slice(0, 5)})` : ''} ${reais2(x.valor)}`).join(' · ') : 'nenhum ciclo aberto nesse período — a despesa fica sem ciclo'}
+        {partes.length > 0 && <> · <b>total {reais2(total)}</b></>}</p>
+      <div className="p-filtros">
+        <button className="p-acao" disabled={!ok} onClick={() => onSalvar(ini, fim)}>Salvar período</button>
+        {per.periodo_editado && <button className="p-acao sec" onClick={() => onSalvar(null)}>Voltar ao mês da competência</button>}
+        <button className="p-acao sec" onClick={onFechar}>Fechar</button>
+      </div>
+    </div>
   )
 }
 
