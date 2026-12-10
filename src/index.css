@@ -596,3 +596,5 @@ section .secao { margin-top: 6px; }
 .p-imp-comp label { display: flex; flex-direction: column; font-size: 13px; gap: 2px; }
 .p-imp-comp input { width: 70px; padding: 6px 8px; border-radius: 8px; border: 2px solid var(--linha); }
 .p-sit.imposto { background: #f3e8ff; color: #5b2a86; }
+.foto-nota .duas label.mais { align-self: stretch; text-align: center; cursor: pointer; display: flex; align-items: center; justify-content: center; min-height: 48px; }
+.foto-nota small.erro { color: #b3261e; font-weight: 700; }

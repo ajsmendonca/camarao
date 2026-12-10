@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from 'react'
 import {
   carregarCadastro, listarLancamentos, adicionarLancamento, excluirLancamento, uuid,
   sincronizar, getOperador, setOperador, hoje, agora, MODO_DEMO, resetarDemo, supabase,
-  emailDoLogin, normalizaLogin, sair, equipe, precoTabela, kgPadrao, PLANO_PADRAO, nfe, baixarArquivo, comprimirFoto,
+  emailDoLogin, normalizaLogin, sair, equipe, precoTabela, kgPadrao, PLANO_PADRAO, nfe, baixarArquivo, comprimirFoto, lerPdf,
 } from './data'
 import Painel from './Painel'
 import Registros from './Registros'
@@ -1181,7 +1181,7 @@ function Envios({ lanc, viveiros, ciclos, produtos, clientes, online, onSync, on
   const nomeViveiro = (cid) => viveiros.find((v) => v.id === ciclos.find((c) => c.id === cid)?.viveiro_id)?.codigo || '?'
   const resumo = (l) => {
     const d = l.dados
-    if (l.tipo === 'estoque') { const pr = produtos.find((x) => x.id === d.produto_id); return `${d.tipo === 'entrada' ? 'recebimento' : 'ajuste'} ${d.quantidade > 0 ? '+' : '−'}${qtdProd(pr, Math.abs(d.quantidade))}${d.documento ? ` · ${d.documento}` : ''}${d.foto_b64 ? ' · 📷 foto aguardando envio' : d.foto_enviada ? ' · 📷' : ''}` }
+    if (l.tipo === 'estoque') { const pr = produtos.find((x) => x.id === d.produto_id); return `${d.tipo === 'entrada' ? 'recebimento' : 'ajuste'} ${d.quantidade > 0 ? '+' : '−'}${qtdProd(pr, Math.abs(d.quantidade))}${d.documento ? ` · ${d.documento}` : ''}${d.foto_b64 ? ` · ${d.foto_path?.endsWith('.pdf') ? '📄 PDF' : '📷 foto'} aguardando envio` : d.foto_enviada ? (d.foto_path?.endsWith('.pdf') ? ' · 📄' : ' · 📷') : ''}` }
     if (l.tipo === 'cliente') return d.telefone || 'pré-cadastro'
     if (l.tipo === 'previsao') return d.status === 'cancelada' ? 'cancelada' : `${dataBR(d.data_prevista)} · ${fmt(d.biomassa_prev_kg, 0)} kg · ${fmt(d.peso_medio_prev_g, 1)} g${d.cliente_id ? ` · ${clientes.find((c) => c.id === d.cliente_id)?.nome || ''}` : ''}`
     if (l.tipo === 'ciclo') return `início ${dataBR(d.data_inicio)} · em preparação`
@@ -1294,7 +1294,9 @@ function FormEntrada({ produtos, onSalvar, fornecedores = [] }) {
   const [forn, setForn] = useState('')
   const [nf, setNf] = useState('')
   const [obs, setObs] = useState('')
-  const [foto, setFoto] = useState(null)       // base64 (JPEG reduzido)
+  const [foto, setFoto] = useState(null)       // base64 (JPEG reduzido ou o PDF como veio)
+  const [pdfNome, setPdfNome] = useState(null)  // preenchido quando o anexo é PDF
+  const [erroFoto, setErroFoto] = useState(null)
   const [lendoFoto, setLendoFoto] = useState(false)
   const prod = produtos.find((p) => p.id === produto)
   const emSacos = prod?.unidade === 'kg' && modo === 'sacos'
@@ -1314,14 +1316,17 @@ function FormEntrada({ produtos, onSalvar, fornecedores = [] }) {
   const pegaFoto = async (e) => {
     const f = e.target.files?.[0]
     if (!f) return
-    setLendoFoto(true)
-    try { setFoto(await comprimirFoto(f)) } catch { setFoto(null) } finally { setLendoFoto(false) }
+    setLendoFoto(true); setErroFoto(null)
+    const ehPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
+    try { setFoto(ehPdf ? await lerPdf(f) : await comprimirFoto(f)); setPdfNome(ehPdf ? f.name : null) }
+    catch (err) { setFoto(null); setPdfNome(null); setErroFoto(ehPdf ? `Não foi possível usar o PDF: ${err.message}` : 'Não foi possível ler a foto.') }
+    finally { setLendoFoto(false); e.target.value = '' }
   }
   const salvar = () => {
     const rid = uuid()
     const comum = { data, tipo: 'entrada', fornecedor: forn.trim() || null, nf_numero: nf.trim() || null, origem: 'recebimento', recebimento_id: rid,
       documento: [nf.trim() && `NF ${nf.trim()}`, forn.trim()].filter(Boolean).join(' · ') || null, observacao: obs.trim() || null,
-      ...(foto ? { foto_path: `${rid}.jpg` } : {}) }
+      ...(foto ? { foto_path: `${rid}.${pdfNome ? 'pdf' : 'jpg'}` } : {}) }
     onSalvar('estoque', comum, todos.map((it, i) => ({ tipo: 'estoque', dados: { ...comum, produto_id: it.produto_id, quantidade: it.quantidade,
       ...(foto && i === 0 ? { foto_b64: foto } : {}) } })))
   }
@@ -1352,11 +1357,16 @@ function FormEntrada({ produtos, onSalvar, fornecedores = [] }) {
         <datalist id="lista-fornecedores">{fornecedores.map((f) => <option key={f} value={f} />)}</datalist></label>
       <label className="campo"><span>Nº da nota fiscal</span>
         <input value={nf} onChange={(e) => setNf(e.target.value.replace(/[^\d./-]/g, ''))} inputMode="numeric" placeholder="Ex.: 12345" /></label>
-      <label className="campo foto-nota"><span>Foto da nota (opcional)</span>
-        <input type="file" accept="image/*" capture="environment" onChange={pegaFoto} />
-        {lendoFoto && <small>Preparando a foto…</small>}
-        {foto && <img src={`data:image/jpeg;base64,${foto}`} alt="Foto da nota" />}
-        {foto && <button type="button" className="mais" onClick={() => setFoto(null)}>Tirar a foto</button>}</label>
+      <div className="campo foto-nota"><span>Foto ou PDF da nota (opcional)</span>
+        <div className="duas">
+          <label className="mais">📷 Tirar foto<input type="file" accept="image/*" capture="environment" onChange={pegaFoto} hidden /></label>
+          <label className="mais">📄 Escolher PDF ou imagem<input type="file" accept="application/pdf,.pdf,image/*" onChange={pegaFoto} hidden /></label>
+        </div>
+        {lendoFoto && <small>Preparando o anexo…</small>}
+        {erroFoto && <small className="erro">{erroFoto}</small>}
+        {foto && !pdfNome && <img src={`data:image/jpeg;base64,${foto}`} alt="Foto da nota" />}
+        {foto && pdfNome && <p className="dica esq">📄 {pdfNome}</p>}
+        {foto && <button type="button" className="mais" onClick={() => { setFoto(null); setPdfNome(null) }}>{pdfNome ? 'Tirar o PDF' : 'Tirar a foto'}</button>}</div>
       <label className="campo"><span>Data do recebimento</span>
         <input type="date" value={data} max={hoje()} onChange={(e) => setData(e.target.value)} /></label>
       <label className="campo"><span>Observação</span>

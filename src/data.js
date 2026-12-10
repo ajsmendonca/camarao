@@ -196,7 +196,8 @@ export async function sincronizar() {
         if (item.tipo === 'estoque' && dados.foto_b64) {
           const bin = Uint8Array.from(atob(dados.foto_b64), (c) => c.charCodeAt(0))
           const caminho = dados.foto_path || `${item.id}.jpg`   // nota com vários itens: a foto é do recebimento todo
-          const { error: ef } = await supabase.storage.from('recebimentos').upload(caminho, bin, { contentType: 'image/jpeg', upsert: false })
+          const contentType = caminho.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'
+          const { error: ef } = await supabase.storage.from('recebimentos').upload(caminho, bin, { contentType, upsert: false })
           if (ef && !/exists|duplicate/i.test(ef.message)) { erro = 'foto da nota: ' + ef.message; break }
           dados.foto_path = caminho
         }
@@ -392,6 +393,12 @@ export async function comprimirFoto(arquivo) {
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
     return c.toDataURL('image/jpeg', 0.7).split(',')[1]
   } finally { window.URL.revokeObjectURL(url) }
+}
+// PDF da nota (do e-mail, do WhatsApp, escaneado): vai como está, até 8 MB; devolve base64 sem prefixo
+export async function lerPdf(arquivo) {
+  if (arquivo.size > 8 * 1024 * 1024) throw new Error('PDF maior que 8 MB')
+  const url = await new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = falha; r.readAsDataURL(arquivo) })
+  return String(url).split(',')[1]
 }
 // endereço temporário (1 h) para ver a foto de um recebimento (só gestor)
 export async function urlFotoRecebimento(caminho) {

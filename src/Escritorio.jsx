@@ -325,7 +325,7 @@ export function PaginaEstoque({ produtos, viveiros, online, children }) {
               return <tr key={r.id} className="atencao"><td>{dataBR(r.data)}</td><td>{pr?.nome || '—'}</td>
                 <td className="n">{pr?.categoria === 'pos_larva' ? `${mil(Number(r.quantidade))} PL` : `${fmt(Number(r.quantidade), 0)} ${pr?.unidade || ''}`}</td>
                 <td>{r.nf_numero || '—'}</td><td>{r.fornecedor || r.documento || '—'}</td><td>{r.lancado_por}</td>
-                <td>{r.foto_path && <button className="e-link" onClick={() => verFoto(r)}>📷 foto</button>}</td></tr> })}</tbody>
+                <td>{r.foto_path && <button className="e-link" onClick={() => verFoto(r)}>{r.foto_path.endsWith('.pdf') ? '📄 PDF' : '📷 foto'}</button>}</td></tr> })}</tbody>
           </table></div>
           <p className="p-nota">A quantidade já está no saldo. Quando a nota aparecer no Apresenta.me (Cadastros › Sincronizar), ligue-a em
             Financeiro › Notas do Apresenta.me › Classificar › Entrada no estoque › <b>Ligar a recebimento já lançado</b> — o valor entra no preço médio.</p>

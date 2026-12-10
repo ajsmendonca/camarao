@@ -318,7 +318,7 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
               <span className="p-rec-valor" onClick={(e) => e.preventDefault()}>R$
                 <input inputMode="decimal" value={valores[r.id] ?? ''} placeholder={moeda(proporcional(r))}
                   onChange={(e) => setValores((v) => ({ ...v, [r.id]: e.target.value }))} /></span>)}
-            {r.foto_path && <button type="button" className="p-acao sec" onClick={(e) => { e.preventDefault(); verFoto(r) }}>📷 foto</button>}
+            {r.foto_path && <button type="button" className="p-acao sec" onClick={(e) => { e.preventDefault(); verFoto(r) }}>{r.foto_path.endsWith('.pdf') ? '📄 PDF' : '📷 foto'}</button>}
           </label>))}</div>
         {marcados.length > 0 && (
           <small className={`p-nota ${Math.abs(difSoma) >= 0.01 || Number.isNaN(somaSel) ? 'p-alerta' : ''}`}>

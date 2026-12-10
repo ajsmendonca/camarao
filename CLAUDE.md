@@ -365,7 +365,7 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   **fazenda e escritório** lançam): coletor tem o botão **📥 Recebimento de mercadoria** (produto, kg ou sacos, fornecedor, nº da NF, **foto da
   nota**, data, obs.); o escritório usa Estoque › Recebimento (mesmo formulário `FormEntrada`). Grava `estoque_movimentos` tipo entrada com
   `nf_numero`, `fornecedor`, `foto_path`, `origem='recebimento'` — a quantidade entra no saldo na hora. Campo pode inserir (policy
-  `estoque_campo_recebe`: só entrada sem nota/valor). Foto: comprimida no aparelho (1600 px, JPEG 70%, `comprimirFoto`), guardada na fila offline e
+  `estoque_campo_recebe`: só entrada sem nota/valor). Foto **ou PDF** (10/12/2026, pedido do Antônio; PDF até 8 MB, vai como está, `lerPdf`, caminho `<id>.pdf`): foto comprimida no aparelho (1600 px, JPEG 70%, `comprimirFoto`), guardada na fila offline e
   enviada no sync para o Storage (bucket privado **recebimentos**, `<id>.jpg`; todos enviam, só gestor vê — `urlFotoRecebimento`, link de 1 h).
   Estoque (escritório) mostra **"Recebimentos aguardando nota do Apresenta.me"**. Financeiro › Notas › Classificar › Entrada no estoque ›
   **"Ligar a recebimento já lançado"**: lista os recebimentos sem nota (sugere/pré-marca o de mesmo nº de NF), grava `apresentame_id` e `valor`
