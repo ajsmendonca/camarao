@@ -136,6 +136,8 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      (guia R$ 3.016,82 = 3,27% das vendas de out; o INSS da venda é 2,05%, mas **o Antônio preferiu (10/12/2026) a guia inteira na venda**, nada no rateio; estimativa segue 2,05%).
      Resultado com impostos estimados (guias de dez ainda não pagas): V05 R$ 28.200, V08 R$ 26.259. Ciclos encerrados (Financeiro) e Fechamento (PDF)
      mostram imposto real/estimado; Classificar › **Imposto da venda** (tipo + parte da venda).
+   - **Financeiro › Atualizar busca no Apresenta.me (10/12/2026, pedido do Antônio)**: o botão roda a sincronização (`apresentameFn('sincronizar')`) antes de
+     reler; mostra a última busca. Antes só relia o banco — a última sincronização tinha sido em 26/11.
    - Falta: receitas (vendas lançadas no Apresenta.me ligadas à despesca) → resultado real dos novos ciclos.
    Decidido em 24/11/2026:
    - Empresa: **Barra Maricultura LTDA (business_id 1754)**; hoje todas as despesas vão no centro de custo

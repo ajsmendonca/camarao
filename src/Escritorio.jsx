@@ -1,7 +1,7 @@
 // App do escritório (gestor/admin): menu lateral com as páginas de gestão.
 // O coletor de campo (App.jsx) continua sendo o app do celular, enxuto e offline.
 import { useEffect, useMemo, useState, useCallback } from 'react'
-import { carregarPainel, hoje, MODO_DEMO, salvarConfig, supabase, PRECO_PADRAO, PLANO_PADRAO, kgPadrao, urlFotoRecebimento } from './data'
+import { carregarPainel, hoje, MODO_DEMO, salvarConfig, supabase, PRECO_PADRAO, PLANO_PADRAO, kgPadrao, urlFotoRecebimento, apresentameFn } from './data'
 import { CustosViveiros, NotasApresentame, CiclosEncerrados, BotaoFechamento } from './Financeiro'
 import { TabelaPreco, Impostos } from './Painel'
 
@@ -342,15 +342,34 @@ export function PaginaEstoque({ produtos, viveiros, online, children }) {
 export function PaginaFinanceiro({ cad, viveiros, produtos, online, onAlterado }) {
   const [serie, setSerie] = useState(null)
   const [erro, setErro] = useState(null)
+  const [buscando, setBuscando] = useState(false)
+  const [msgSync, setMsgSync] = useState(null)
   const carregar = useCallback(async () => {
     setErro(null)
     try { setSerie(await carregarPainel(cad)) } catch (e) { setErro(e.message || String(e)) }
   }, [cad])
   useEffect(() => { if (online || MODO_DEMO) carregar() }, [online, carregar])
+  useEffect(() => {
+    if (!online || MODO_DEMO) return
+    supabase.from('integracao_execucoes').select('inicio, ok').order('inicio', { ascending: false }).limit(1)
+      .then(({ data }) => { const e = data?.[0]; if (e) setMsgSync({ texto: `Última busca no Apresenta.me: ${new Date(e.inicio).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` }) })
+  }, [online])
+  // Atualizar: primeiro copia as notas novas do Apresenta.me (Edge Function), depois relê custos e notas
+  const atualizar = async () => {
+    if (MODO_DEMO) return carregar()
+    setBuscando(true); setMsgSync({ texto: 'Buscando notas no Apresenta.me…' })
+    try {
+      const r = await apresentameFn('sincronizar')
+      setMsgSync({ texto: `Apresenta.me: ${r.lancamentos} lançamento(s) conferidos desde ${r.desde.split('-').reverse().join('/')}` +
+        (r.fornecedores_novos || r.clientes_novos ? ` · ${r.fornecedores_novos} fornecedor(es) e ${r.clientes_novos} cliente(s) novos` : '') })
+    } catch (e) { setMsgSync({ erro: true, texto: 'Não foi possível buscar no Apresenta.me: ' + e.message }) }
+    await carregar(); setBuscando(false); onAlterado?.()
+  }
   const primeiraNota = useMemo(() => (serie?.notas || []).reduce((m, n) => (!m || (n.competencia || n.data) < m ? (n.competencia || n.data) : m), null), [serie])
   return (
     <div className="painel">
-      <div className="e-acoes"><button onClick={carregar} disabled={!online && !MODO_DEMO}>Atualizar</button>
+      <div className="e-acoes"><button onClick={atualizar} disabled={buscando || (!online && !MODO_DEMO)}>{buscando ? 'Buscando…' : 'Atualizar (busca notas do Apresenta.me)'}</button>
+        {msgSync && <span className={msgSync.erro ? 'p-erro' : 'p-msg'}>{msgSync.texto}</span>}
         {MODO_DEMO && <span className="p-msg">Na demonstração não há notas nem custos do Apresenta.me.</span>}</div>
       {erro && <p className="p-erro">Não foi possível carregar: {erro}</p>}
       {!online && !MODO_DEMO && <p className="p-erro">Sem internet: o financeiro precisa de sinal.</p>}
