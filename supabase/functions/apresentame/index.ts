@@ -44,31 +44,64 @@ const so = (x: unknown) => String(x ?? '').replace(/\D/g, '')
 const dataBR = (d: string) => d.split('-').reverse().join('/')
 
 // anexa PDF e XML: tenta por link temporário (fromUrl); se o Apresenta.me não guardar, manda o conteúdo em base64
-async function anexar(db: any, transacao: number, arquivos: { nome: string; tipo: string; dados: Uint8Array; descricao: string }[], pasta: string) {
-  const conta = async () => ((await api('GET', `/transactions/${transacao}`, undefined, { 'include[]': ['files'] }))?.data?.files || []).length
-  const antes = await conta()
+// Anexa como o aplicativo do Apresenta.me (o mesmo que o Sistema de Vistos faz): 1) POST multipart em a.apresenta.me/upload → {file, name};
+// 2) PUT /transactions/{id} com files [{..., response: {file, name}}]. Não repete arquivo que já está no lançamento (pelo nome).
+// Se o upload falhar, tenta o anexo direto da API (fromUrl / data URL / binary), que recusa XML.
+async function subir(a: { nome: string; tipo: string; dados: Uint8Array }) {
+  const chave = Deno.env.get('APRESENTAME_TOKEN') || ''
+  const cab = Deno.env.get('APRESENTAME_HEADER')
+  const form = new FormData()
+  form.append('file', new Blob([a.dados], { type: a.tipo }), a.nome)
+  const r = await fetch(Deno.env.get('APRESENTAME_UPLOAD_URL') || 'https://a.apresenta.me/upload', {
+    method: 'POST', headers: { Accept: 'application/json', ...(cab ? { [cab]: chave } : { Authorization: `Bearer ${chave}` }) }, body: form })
+  const texto = await r.text()
+  let j: any = null
+  try { j = JSON.parse(texto) } catch { /* não-JSON */ }
+  if (!r.ok) throw new Error(`envio de ${a.nome} respondeu ${r.status}: ${(j?.message || texto).slice(0, 160)}`)
+  const resp = j?.data || j
+  if (!resp?.file) throw new Error(`envio de ${a.nome} não devolveu o arquivo: ${texto.slice(0, 160)}`)
+  const ext = a.nome.toLowerCase().split('.').pop()
+  return { fileObject: true, size: a.dados.length, name: a.nome, type: a.tipo, success: true, extension: ext, ext, response: { file: resp.file, name: resp.name || a.nome } }
+}
+async function anexar(db: any, transacao: number, todos: { nome: string; tipo: string; dados: Uint8Array; descricao: string }[], pasta: string) {
+  const lista = async () => ((await api('GET', `/transactions/${transacao}`, undefined, { 'include[]': ['files'] }))?.data?.files || []) as any[]
+  const existentes = await lista()
+  const tem = (fs: any[], nome: string) => fs.some((f) => f?.name === nome || f?.original_name === nome)
+  const arquivos = todos.filter((a) => !tem(existentes, a.nome))
+  if (!arquivos.length) return { ok: true, jaTinha: true }
+  const falhas: string[] = []
+  // 1) como o aplicativo
+  try {
+    const itens = []
+    for (const a of arquivos) itens.push(await subir(a))
+    if (existentes.length) {
+      const completo = (await api('GET', `/transactions/${transacao}`))?.data
+      await api('PUT', `/transactions/${transacao}`, { ...completo, files: [...(completo?.files || []), ...itens] })
+    } else await api('PUT', `/transactions/${transacao}`, { files: itens })
+    const depois = await lista()
+    const faltam = arquivos.filter((a) => !tem(depois, a.nome))
+    if (!faltam.length) return { ok: true, metodo: 'upload' }
+    falhas.push('não apareceram: ' + faltam.map((a) => a.nome).join(', '))
+  } catch (e) { falhas.push(String((e as Error).message || e)) }
+  // 2) anexo direto da API (só o que ainda falta)
+  const agora = await lista()
+  const resto = arquivos.filter((a) => !tem(agora, a.nome))
   const links = []
-  for (const a of arquivos) {
+  for (const a of resto) {
     const caminho = `${pasta}/${a.nome}`
     const { error } = await db.storage.from('notas').upload(caminho, a.dados, { contentType: a.tipo, upsert: true })
-    if (error) throw new Error('Não foi possível guardar o arquivo: ' + error.message)
-    const { data: s, error: e2 } = await db.storage.from('notas').createSignedUrl(caminho, 3600)
-    if (e2) throw new Error(e2.message)
-    links.push({ fromUrl: s.signedUrl, name: a.nome, description: a.descricao })
+    if (error) { falhas.push('Não foi possível guardar o arquivo: ' + error.message); continue }
+    const { data: sl } = await db.storage.from('notas').createSignedUrl(caminho, 3600)
+    links.push({ fromUrl: sl?.signedUrl, name: a.nome, description: a.descricao })
   }
-  const tentativas = [
-    links,
-    arquivos.map((a) => ({ file: `data:${a.tipo};base64,${b64(a.dados)}`, name: a.nome, description: a.descricao })),
-    arquivos.map((a) => ({ binary: b64(a.dados), name: a.nome, description: a.descricao })),
-  ]
-  let ultimoErro = ''
-  for (const files of tentativas) {
+  for (const files of [links, resto.map((a) => ({ file: `data:${a.tipo};base64,${b64(a.dados)}`, name: a.nome, description: a.descricao }))]) {
+    if (!files.length) break
     try {
       await api('PUT', `/transactions/${transacao}`, { files })
-      if (await conta() >= antes + arquivos.length) return { ok: true }
-    } catch (e) { ultimoErro = String((e as Error).message || e) }
+      if ((await lista()).length >= agora.length + resto.length) return { ok: true, metodo: 'api', avisos: falhas }
+    } catch (e) { falhas.push(String((e as Error).message || e)) }
   }
-  return { ok: false, erro: ultimoErro || 'o Apresenta.me não guardou os anexos' }
+  return { ok: false, erro: falhas.join(' | ') || 'o Apresenta.me não guardou os anexos' }
 }
 function b64(u: Uint8Array) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
 function deB64(s: string) { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u }
@@ -124,7 +157,8 @@ Deno.serve(async (req) => {
       if (nota.ambiente !== 1 || nota.status !== 'autorizada') return json({ erro: 'Só nota autorizada em produção vai para o Apresenta.me.' }, 400)
       const arquivos = [
         ...(b.danfe_base64 ? [{ nome: `DANFE-NF${nota.numero}-serie${nota.serie}.pdf`, tipo: 'application/pdf', dados: deB64(b.danfe_base64), descricao: `DANFE da NF-e ${nota.numero}` }] : []),
-        // o XML NÃO vai: o Apresenta.me recusa XML em qualquer extensão (.xml, .zip, .txt — testado em 10/12/2026); a chave vai nas observações
+        // o XML NÃO vai: o Apresenta.me recusa a extensão .xml em qualquer caminho (API direta e upload do aplicativo, como o Sistema de
+        // Vistos faz) — testado em 10/12/2026 com .xml, .zip e .txt. A chave da NF-e vai nas observações do lançamento.
       ]
       if (b.acao === 'anexos') {
         if (!nota.apresentame_id) return json({ erro: 'Esta nota ainda não foi lançada no Apresenta.me.' }, 400)

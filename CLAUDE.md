@@ -194,8 +194,9 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      não tem permissão FINANCEIRO_CONFIG_CONTA; confere a gravação com `/transactions/simulate`), `receita` (procura/cria a pessoa pelo CNPJ,
      cria receita não paga: plano 16939, centro 765, vencimento, competência = emissão, forma; grava `notas_fiscais.apresentame_id/_em/_por`,
      conta/forma padrão em `configuracoes.apresentame_receita` e a linha em `financeiro_lancamentos`; anexa o DANFE pelo bucket privado
-     `notas` com link temporário — **o XML não vai**: o Apresenta.me recusa XML em qualquer extensão (.xml, .zip, .txt), a chave vai nas
-     observações) e `anexos` (reenviar). Uma nota só é lançada uma vez (409).
+     `notas` com link temporário — **o XML não vai**: o Apresenta.me recusa XML em qualquer extensão (.xml, .zip, .txt) e por qualquer caminho, inclusive o
+     upload do aplicativo (`a.apresenta.me/upload` + PUT files, que é o que o Sistema de Vistos usa e que a função também usa agora); a chave vai nas
+     observações. Os lançamentos do Vistos com chave de NF-e também só têm o PDF) e `anexos` (reenviar). Uma nota só é lançada uma vez (409).
      **NF 49 e NF 50 lançadas em 10/12/2026** (pedido do Antônio: 15 dias, Sicredi, forma depósito): #81249297 (R$ 71.043, venc. 17/12) e
      #81249298 (R$ 88.004, venc. 24/12); W F DOS SANTOS cadastrada no Apresenta.me (pessoa 11256654).
    - Não suportado ainda: venda a consumidor final de outro estado (DIFAL), NFC-e. XML validado contra os XSD oficiais do pacote PL_010 v1.30 nos testes locais.
