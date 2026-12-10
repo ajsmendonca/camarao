@@ -35,7 +35,7 @@ async function api(metodo: string, caminho: string, corpo?: unknown, params: Rec
   try { j = JSON.parse(texto) } catch { /* resposta não-JSON */ }
   if (!r.ok) {
     const msg = j?.message || j?.error || texto.slice(0, 300)
-    const det = j?.errors ? ' — ' + Object.entries(j.errors).map(([k, v]) => `${k}: ${(v as string[]).join(' ')}`).join('; ') : ''
+    const det = j?.errors ? ' — ' + Object.entries(j.errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(' ') : JSON.stringify(v)}`).join('; ') : ''
     throw new Error(`Apresenta.me respondeu ${r.status}: ${msg}${det}`)
   }
   return j
@@ -124,7 +124,7 @@ Deno.serve(async (req) => {
       if (nota.ambiente !== 1 || nota.status !== 'autorizada') return json({ erro: 'Só nota autorizada em produção vai para o Apresenta.me.' }, 400)
       const arquivos = [
         ...(b.danfe_base64 ? [{ nome: `DANFE-NF${nota.numero}-serie${nota.serie}.pdf`, tipo: 'application/pdf', dados: deB64(b.danfe_base64), descricao: `DANFE da NF-e ${nota.numero}` }] : []),
-        ...(nota.xml ? [{ nome: `${nota.chave}-nfe.xml`, tipo: 'application/xml', dados: new TextEncoder().encode((String(nota.xml).startsWith('<?xml') ? '' : '<?xml version="1.0" encoding="UTF-8"?>') + nota.xml), descricao: `XML da NF-e ${nota.numero} (chave ${nota.chave})` }] : []),
+        // o XML NÃO vai: o Apresenta.me recusa XML em qualquer extensão (.xml, .zip, .txt — testado em 10/12/2026); a chave vai nas observações
       ]
       if (b.acao === 'anexos') {
         if (!nota.apresentame_id) return json({ erro: 'Esta nota ainda não foi lançada no Apresenta.me.' }, 400)

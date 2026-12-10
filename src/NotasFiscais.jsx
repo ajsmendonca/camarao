@@ -381,7 +381,7 @@ function DetalheNota({ nota, onAlterado }) {
 }
 
 // Contas a receber no Apresenta.me (09/12/2026): receita da Barra Maricultura, plano Venda de camarão, com o cliente, o vencimento
-// (da nota/previsão) e o DANFE e o XML anexados. Quem grava é a Edge Function "apresentame" (a chave fica no servidor).
+// (da nota/previsão) e o DANFE anexado (o Apresenta.me recusa XML; a chave vai nas observações). Quem grava é a Edge Function "apresentame" (a chave fica no servidor).
 const FORMAS_APM = { ticket: 'Boleto', pix: 'PIX', deposit: 'Depósito', ted: 'DOC / TED', cash: 'Dinheiro', check: 'Cheque' }
 const PAG_APM = { '15': 'ticket', '17': 'pix', '01': 'cash' }
 export function ReceitaApresentame({ nota, onAlterado, aberto = false }) {
@@ -423,9 +423,9 @@ export function ReceitaApresentame({ nota, onAlterado, aberto = false }) {
         {feito.vencimento ? ` · vence em ${feito.vencimento.split('-').reverse().join('/')}` : ''}
         {nota.apresentame_por ? ` · lançado por ${nota.apresentame_por}${nota.apresentame_em ? ' em ' + dataBR(nota.apresentame_em) : ''}` : ''}
         {feito.pessoa_nova ? ' · cliente cadastrado no Apresenta.me' : ''}</p>
-      {feito.anexos && (feito.anexos.ok ? <p>📎 DANFE (PDF) e XML anexados.</p>
+      {feito.anexos && (feito.anexos.ok ? <p>📎 DANFE (PDF) anexado.</p>
         : <p className="p-msg ruim">Os anexos não foram: {feito.anexos.erro}. <button className="e-link" onClick={reanexar}>Tentar de novo</button></p>)}
-      {!feito.anexos && <button className="e-link" onClick={reanexar} disabled={estado?.ocupado}>Reenviar DANFE e XML</button>}
+      {!feito.anexos && <button className="e-link" onClick={reanexar} disabled={estado?.ocupado}>Reenviar DANFE</button>}
       {estado?.erro && <p className="p-msg ruim">{estado.erro}</p>}
     </div>
   )
@@ -433,7 +433,7 @@ export function ReceitaApresentame({ nota, onAlterado, aberto = false }) {
   return (
     <div className="nf-apm-box">
       <b>💰 Lançar contas a receber no Apresenta.me</b>
-      <p className="p-nota">Receita da Barra Maricultura · plano Venda de camarão · {nota.destinatario?.nome} · {reais(nota.valor_total)} · com o DANFE (PDF) e o XML anexados.</p>
+      <p className="p-nota">Receita da Barra Maricultura · plano Venda de camarão · {nota.destinatario?.nome} · {reais(nota.valor_total)} · com o DANFE (PDF) anexado e a chave da nota nas observações (o Apresenta.me não aceita arquivo XML).</p>
       <div className="nf-grade">
         <label className="nf-campo"><span>Conta onde entra o dinheiro</span>
           <select value={conta} onChange={(e) => setConta(e.target.value)} disabled={!contas}>
