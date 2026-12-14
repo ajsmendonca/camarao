@@ -97,7 +97,7 @@ export default function App() {
   const sync = useCallback(async () => {
     const r = await sincronizar(); await recarregar()
     if (!MODO_DEMO && navigator.onLine) setCad(await carregarCadastro())
-    if (r.erro) setAviso({ tipo: 'erro', texto: 'Erro ao enviar: ' + r.erro })
+    if (r.erro) setAviso({ tipo: 'erro', texto: `${r.enviados ? `${r.enviados} enviado(s). ` : ''}Não enviado: ${r.erro} (veja em vermelho em Lançamentos)` })
     return r
   }, [recarregar])
 
@@ -1230,7 +1230,8 @@ function Envios({ lanc, viveiros, ciclos, produtos, clientes, online, onSync, on
           <li key={l.id}>
             <span className={`ic ${l.tipo}`}>{{ cliente: '👤', pesagem: '📋', sobrevivencia: '📈', previsao: '📅', ciclo: '🔄', povoamento: '🦐', despesca: '🧺', estoque: '📦', produto: '🏷️', plano: '📋', insumo: '🧪', racao: '🍚', colocacao: '⬇️', retirada: '⬆️', biometria: '⚖️', agua: '💧', ocorrencia: '⚠️' }[l.tipo]}</span>
             <div><b>{l.tipo === 'cliente' ? `Novo cliente · ${l.dados.nome}` : l.tipo === 'previsao' ? `${nomeViveiro(l.dados.ciclo_id)} · Previsão de despesca` : l.tipo === 'produto' ? `Novo produto · ${l.dados.nome}` : l.tipo === 'estoque' ? `Estoque · ${nomeProd(produtos, l.dados.produto_id)}` : l.tipo === 'ciclo' ? `${viveiros.find((v) => v.id === l.dados.viveiro_id)?.codigo || '?'} · Início de ciclo` : `${nomeViveiro(l.dados.ciclo_id)} · ${TELA_NOME[l.tipo]}`}</b>
-              <small>{l.tipo === 'ciclo' ? resumo(l) : <>{l.dados.data ? `${dataBR(l.dados.data)}${l.dados.hora ? ` ${l.dados.hora}` : ''}` : `definido ${dataBR(l.criado_em.slice(0, 10))}`} · {resumo(l)}</>}</small></div>
+              <small>{l.tipo === 'ciclo' ? resumo(l) : <>{l.dados.data ? `${dataBR(l.dados.data)}${l.dados.hora ? ` ${l.dados.hora}` : ''}` : `definido ${dataBR(l.criado_em.slice(0, 10))}`} · {resumo(l)}</>}</small>
+              {!l.sincronizado && l.erro && <small className="erro-envio">⚠️ Não enviado: {l.erro}</small>}</div>
             {l.sincronizado ? <em className="ok">✓</em>
               : <button className="excluir" onClick={() => onExcluir(l.id)} aria-label="Excluir">Excluir</button>}
           </li>

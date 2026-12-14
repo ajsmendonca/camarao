@@ -244,7 +244,9 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
 ## App de campo — como funciona
 - Tudo é salvo primeiro no aparelho (IndexedDB via idb-keyval) e enviado ao Supabase quando há sinal
   (a cada 1 min ou botão "Enviar agora"). Ids gerados no celular (uuid) → upsert idempotente.
-- Envio em ordem cronológica (colocação antes da retirada, por causa da FK).
+- Envio em ordem cronológica (colocação antes da retirada, por causa da FK). **Um lançamento recusado não trava a fila** (14/12/2026: retirada
+  órfã — colocação de 1.700 kg do V01 de 11/12 apagada pelo admin — segurou os tratos do Rodrigo): o erro fica no item (`item.erro`, em vermelho
+  em Lançamentos) e o envio segue; retirada cuja colocação falhou também fica; FK da retirada vira mensagem "exclua esta retirada".
 - Lançamento não enviado pode ser excluído no celular; depois de enviado, correção é no escritório.
 - Login por **usuário ou e-mail** + senha (Supabase Auth); precisa de sinal só no 1º acesso. Funcionário sem e-mail:
   usuário `joao.silva` vira `joao.silva@equipe.barramaricultura.com.br` por trás (só para o login; nenhum e-mail é enviado;

@@ -188,7 +188,15 @@ export async function sincronizar() {
   try {
     const lista = await listarLancamentos()
     const fila = lista.filter((l) => !l.sincronizado).sort((a, b) => a.criado_em.localeCompare(b.criado_em))
+    // um lançamento que o servidor recusa não trava os outros (11/12/2026: uma retirada de bandeja cuja colocação foi
+    // apagada no escritório segurou todos os tratos do Rodrigo): marca o erro nele e segue; quem depende dele também falha
+    const falhou = new Set()
     for (const item of fila) {
+      delete item.erro
+      const motivo = (msg) => /bandeja_retiradas_colocacao_id_fkey/.test(msg)
+        ? 'a colocação das bandejas desta retirada não existe mais (foi apagada no escritório). Exclua esta retirada.'
+        : msg
+      if (item.tipo === 'retirada' && falhou.has(item.dados?.colocacao_id)) { item.erro = 'a colocação desta retirada não foi enviada.'; erro = erro || item.erro; continue }
       if (MODO_DEMO) { await new Promise((r) => setTimeout(r, 120)) }
       else {
         const dados = { id: item.id, ...item.dados }
@@ -198,7 +206,7 @@ export async function sincronizar() {
           const caminho = dados.foto_path || `${item.id}.jpg`   // nota com vários itens: a foto é do recebimento todo
           const contentType = caminho.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'
           const { error: ef } = await supabase.storage.from('recebimentos').upload(caminho, bin, { contentType, upsert: false })
-          if (ef && !/exists|duplicate/i.test(ef.message)) { erro = 'foto da nota: ' + ef.message; break }
+          if (ef && !/exists|duplicate/i.test(ef.message)) { item.erro = 'foto da nota: ' + ef.message; erro = erro || item.erro; falhou.add(item.id); continue }
           dados.foto_path = caminho
         }
         delete dados.foto_b64
@@ -207,7 +215,7 @@ export async function sincronizar() {
         // ciclo, plano, previsão, produto etc. podem ser alterados pelo gestor: reenvio atualiza.
         const soInsere = ['racao', 'pesagem', 'estoque', 'colocacao', 'retirada', 'biometria', 'agua', 'ocorrencia', 'insumo'].includes(item.tipo)
         const { error } = await supabase.from(TABELA[item.tipo]).upsert(dados, { onConflict: 'id', ignoreDuplicates: soInsere })
-        if (error) { erro = error.message; break }
+        if (error) { item.erro = motivo(error.message); erro = erro || item.erro; falhou.add(item.id); continue }
       }
       item.sincronizado = true; item.enviado_em = new Date().toISOString(); enviados++
       if (item.dados?.foto_b64) { item.dados = { ...item.dados, foto_b64: undefined, foto_enviada: true } }   // libera espaço no aparelho
