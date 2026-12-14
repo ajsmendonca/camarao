@@ -825,8 +825,11 @@ function FormChecagem({ viveiros, racoes, onSalvar, irTrato, inicial }) {
   const alertas = []
   if (modo === 'colocacao' && v.bandejaHoje && data === hoje()) alertas.push(`O ${v.codigo} já teve bandejas colocadas hoje às ${v.bandejaHoje.hora}.`)
   if (modo === 'colocacao' || modo === 'ambas') alertas.push(...alertaEstoque(racoes.find((p) => p.id === produto), c))
+  // 11/12/2026: colocação de 1.700 kg (era 1,7) — bandejas levam poucos % da ração do dia
+  if ((modo === 'colocacao' || modo === 'ambas') && validoC && v?.plano?.kg_dia > 0 && c > v.plano.kg_dia * 0.2)
+    alertas.push(`${fmt(c, 2)} kg nas bandejas é muito para um plano de ${fmt(v.plano.kg_dia)} kg/dia — confira a vírgula.`)
   if (modo !== 'colocacao') {
-    if (validoC && validoS && s > c) alertas.push(`Sobra (${fmt(s, 2)} kg) maior que o colocado (${fmt(c, 2)} kg).`)
+    if (validoC && validoS && s > c) alertas.push(`Sobra (${fmt(s, 2)} kg) maior que o colocado (${fmt(c, 2)} kg): impossível — confira a vírgula (ex.: 0,85).`)
     if (intervalo != null && intervalo < 0) alertas.push('A hora da retirada está antes da colocação.')
     else if (intervalo != null && intervalo < 40) alertas.push(`Só ${duracao(intervalo)} desde a colocação — o normal é cerca de 1 hora.`)
     else if (intervalo != null && intervalo > 180) alertas.push(`${duracao(intervalo)} desde a colocação — bem mais que 1 hora.`)
@@ -843,7 +846,7 @@ function FormChecagem({ viveiros, racoes, onSalvar, irTrato, inicial }) {
       { tipo: 'retirada', dados: { colocacao_id: idCol, ciclo_id: v.ciclo.id, data, hora, sobra_kg: s, resultado } },
     ])
   }
-  const pronto = v && hora && validoC && (modo === 'colocacao' || (validoS && (modo !== 'ambas' || horaCol)))
+  const pronto = v && hora && validoC && (modo === 'colocacao' || (validoS && s <= c && (modo !== 'ambas' || horaCol)))
 
   return (
     <div className="form">
