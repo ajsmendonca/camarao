@@ -285,6 +285,7 @@ create table if not exists despescas (
   biomassa_kg   numeric(12,2) not null default 0,
   peso_medio_g  numeric(8,3),
   previsao_id   uuid references previsoes_despesca(id),  -- previsão/pedido que esta despesca realizou
+  preco_kg      numeric(10,2) check (preco_kg >= 0),      -- preço de venda combinado na despesca (vale sobre o da previsão)
   populacao     integer generated always as (case when peso_medio_g > 0 then round(biomassa_kg * 1000 / peso_medio_g) else 0 end) stored,
   observacao    text,
   lancado_por   text,
@@ -292,6 +293,9 @@ create table if not exists despescas (
   check ((tipo in ('parcial','total') and biomassa_kg > 0 and peso_medio_g > 0 and peso_medio_g < 100)
       or (tipo = 'perda_total' and biomassa_kg = 0 and length(trim(coalesce(observacao, ''))) > 2))
 );
+
+-- (bancos já criados) 17/12/2026: preço de venda combinado na hora da despesca (ex.: V01 16/12 — biometria 19,5 g, preço R$ 28,50 em vez dos R$ 26 da previsão)
+alter table despescas add column if not exists preco_kg numeric(10,2) check (preco_kg >= 0);
 create index if not exists ix_desp_ciclo on despescas(ciclo_id);
 create or replace function fecha_ciclo_na_despesca() returns trigger language plpgsql security definer as $$
 begin
@@ -1215,7 +1219,7 @@ select v.ciclo_id, v.faturamento, cc.racao + cc.insumos + cc.pos_larva + cc.comu
        v.clientes, v.notas, 'Sistema'
 from (
   select d.ciclo_id,
-         sum(coalesce(nf.valor, p.preco_kg_prev * d.biomassa_kg)) as faturamento,
+         sum(coalesce(nf.valor, coalesce(d.preco_kg, p.preco_kg_prev) * d.biomassa_kg)) as faturamento,
          string_agg(distinct coalesce(nf.cliente, cl.nome), ', ') as clientes,
          string_agg(distinct nf.numeros, ', ') as notas
   from despescas d
@@ -1346,9 +1350,9 @@ select 'hist:' || h.id, d.ciclo_id, d.data, h.faturamento, coalesce(h.nota_fisca
 from vendas_historico h join despescas d on d.id = h.despesca_id
 where h.faturamento > 0
 union all
-select 'prev:' || d.id, d.ciclo_id, d.data, p.preco_kg_prev * d.biomassa_kg, 'despesca sem nota (previsão)', 'previsao'
-from despescas d join previsoes_despesca p on p.id = d.previsao_id
-where p.preco_kg_prev > 0
+select 'prev:' || d.id, d.ciclo_id, d.data, coalesce(d.preco_kg, p.preco_kg_prev) * d.biomassa_kg, 'despesca sem nota (previsão)', 'previsao'
+from despescas d left join previsoes_despesca p on p.id = d.previsao_id
+where coalesce(d.preco_kg, p.preco_kg_prev) > 0
   and not exists (select 1 from notas_fiscais n where n.despesca_id = d.id and n.status = 'autorizada' and n.ambiente = 1)
   and not exists (select 1 from vendas_historico h where h.despesca_id = d.id);
 
@@ -1396,7 +1400,7 @@ select v.ciclo_id, v.faturamento, cc.racao + cc.insumos + cc.pos_larva + cc.comu
     - (cc.racao + cc.insumos + cc.pos_larva + cc.comum + cc.direto) as resultado,
   v.clientes, v.notas, 'Sistema' as origem
 from (
-  select d.ciclo_id, sum(coalesce(nf.valor, p.preco_kg_prev * d.biomassa_kg)) as faturamento,
+  select d.ciclo_id, sum(coalesce(nf.valor, coalesce(d.preco_kg, p.preco_kg_prev) * d.biomassa_kg)) as faturamento,
     string_agg(distinct coalesce(nf.cliente, cl.nome), ', ') as clientes, string_agg(distinct nf.numeros, ', ') as notas
   from despescas d
   left join (select despesca_id, sum(valor_total) as valor, string_agg(numero::text, ', ') as numeros, min(destinatario ->> 'nome') as cliente

@@ -392,7 +392,7 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
         if (!ids.length) return setLinhas([])
         const [cus, desp, prev, impC] = await Promise.all([
           supabase.from('vw_custo_ciclo').select('*').in('ciclo_id', ids),
-          supabase.from('despescas').select('id, ciclo_id, biomassa_kg, previsao_id').in('ciclo_id', ids),
+          supabase.from('despescas').select('id, ciclo_id, biomassa_kg, previsao_id, preco_kg').in('ciclo_id', ids),
           supabase.from('previsoes_despesca').select('id, preco_kg_prev').in('ciclo_id', ids),
           supabase.from('vw_imposto_ciclo').select('*').in('ciclo_id', ids),
         ])
@@ -413,7 +413,8 @@ export function CiclosEncerrados({ impostoPct = 0, online }) {
             if (ns.length) ns.forEach((x) => { venda += Number(x.valor_total); icms += Number(x.valor_icms || 0); notas.push(x.numero) })
             else {
               const p = prev.data.find((x) => x.id === d.previsao_id)
-              if (p?.preco_kg_prev) { venda += Number(p.preco_kg_prev) * Number(d.biomassa_kg); estimada = true }
+              const pr = d.preco_kg ?? p?.preco_kg_prev
+              if (pr) { venda += Number(pr) * Number(d.biomassa_kg); estimada = true }
             }
           })
           const kg = Number(r.biomassa_despescada_kg || 0)

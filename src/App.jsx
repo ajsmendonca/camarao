@@ -1673,7 +1673,7 @@ function FormPovoamento({ v, pls, fornecedores, onSalvar }) {
 }
 
 // ---------- Despesca (gestor): parcial ou total; total fecha o ciclo ----------
-function FormDespesca({ viveiros, clientes, inicial, onSalvar }) {
+function FormDespesca({ viveiros, clientes, inicial, onSalvar, tabela }) {
   const [vid, setVid] = useState(inicial?.vid || null)
   const [previsao, setPrevisao] = useState(inicial?.previsaoId || null)
   const [tipo, setTipo] = useState('total')
@@ -1682,14 +1682,18 @@ function FormDespesca({ viveiros, clientes, inicial, onSalvar }) {
   const [bio, setBio] = useState('')
   const [peso, setPeso] = useState('')
   const [obs, setObs] = useState('')
+  const [preco, setPreco] = useState('')   // preço de venda combinado na despesca (pode mudar do previsto, ex.: camarão maior)
   const v = viveiros.find((x) => x.id === vid)
   const prev = v?.previsoes.find((x) => x.id === previsao) || null
+  const txt = (n) => n == null ? '' : String(Math.round(n * 100) / 100).replace('.', ',')
   useEffect(() => {
-    if (prev) { setBio(String(prev.biomassa_prev_kg).replace('.', ',')); setPeso(String(prev.peso_medio_prev_g).replace('.', ',')); return }
+    if (prev) { setBio(String(prev.biomassa_prev_kg).replace('.', ',')); setPeso(String(prev.peso_medio_prev_g).replace('.', ',')); setPreco(txt(prev.preco_kg_prev)); return }
     setPeso(v?.ultimaBio ? String(Math.round(v.ultimaBio.peso_medio_g * 10) / 10).replace('.', ',') : '')
+    setPreco('')
   }, [vid, previsao]) // eslint-disable-line
   const perda = tipo === 'perda_total'
-  const b = num(bio), p = num(peso)
+  const b = num(bio), p = num(peso), r = num(preco)
+  const pTab = p > 0 ? precoTabela(tabela, p) : null
   const pop = !perda && b > 0 && p > 0 ? Math.round(b * 1000 / p) : null
   const popTotal = pop != null ? v.popDespescada + pop : null
   const sobrev = popTotal != null && v.pl ? (popTotal / v.pl) * 100 : null
@@ -1704,6 +1708,8 @@ function FormDespesca({ viveiros, clientes, inicial, onSalvar }) {
   if (p > 0 && v?.ultimaBio && Math.abs(p - v.ultimaBio.peso_medio_g) / v.ultimaBio.peso_medio_g > 0.3)
     alertas.push(`Peso médio bem diferente da última biometria (${fmt(v.ultimaBio.peso_medio_g, 2)} g).`)
   if (p > 45) alertas.push('Peso médio acima de 45 g — confira se está em gramas.')
+  if (!perda && r > 0 && prev?.preco_kg_prev && Math.abs(r - prev.preco_kg_prev) / prev.preco_kg_prev > 0.25)
+    alertas.push(`Preço ${reais(r)}/kg bem diferente da previsão (${reais(prev.preco_kg_prev)}/kg). Confira.`)
   if (prev && b > 0 && Math.abs(b - prev.biomassa_prev_kg) / prev.biomassa_prev_kg > 0.2)
     alertas.push(`${fmt(b, 0)} kg é bem diferente do previsto (${fmt(prev.biomassa_prev_kg, 0)} kg).`)
   if (tipo === 'total' && v && !impossivel) alertas.push(`Despesca total encerra o ciclo do ${v.codigo} e libera o viveiro para novo ciclo.`)
@@ -1742,6 +1748,14 @@ function FormDespesca({ viveiros, clientes, inicial, onSalvar }) {
               <CampoNum rotulo="Biomassa despescada" valor={bio} onChange={setBio} sufixo="kg" />
               <CampoNum rotulo="Peso médio" valor={peso} onChange={setPeso} sufixo="g" />
             </div>}
+        {!perda && (
+          <div className="duas">
+            <CampoNum rotulo="Preço de venda" valor={preco} onChange={setPreco} sufixo="R$/kg" />
+            <div className="campo"><span>Valor da venda</span><b>{r > 0 && b > 0 ? reais(r * b) : '–'}</b>
+              <small>{prev?.preco_kg_prev != null ? `Previsão: ${reais(prev.preco_kg_prev)}/kg` : 'Sem previsão com preço'}
+                {pTab != null && <> · tabela p/ {fmt(p, 1)} g: <button type="button" className="link" onClick={() => setPreco(txt(pTab))}>{reais(pTab)}</button></>}</small></div>
+          </div>
+        )}
         {pop != null && (
           <div className={`resultado ${impossivel ? 'ck-muita_sobra' : ''}`}>
             <span>Sobrevivência real</span><b>{sobrev != null ? `${fmt(sobrev, 1)}%` : '–'}</b>
@@ -1755,7 +1769,7 @@ function FormDespesca({ viveiros, clientes, inicial, onSalvar }) {
       {v && <Salvar pronto={hora && (perda ? obs.trim().length > 2 : b > 0 && p > 0 && p < 100 && !impossivel)} alertas={alertas}
         onSalvar={() => onSalvar('despesca', perda
           ? { ciclo_id: v.ciclo.id, data, hora, tipo, biomassa_kg: 0, peso_medio_g: null, observacao: obs.trim() }
-          : { ciclo_id: v.ciclo.id, data, hora, tipo, biomassa_kg: b, peso_medio_g: p, previsao_id: previsao, observacao: obs.trim() || null })} />}
+          : { ciclo_id: v.ciclo.id, data, hora, tipo, biomassa_kg: b, peso_medio_g: p, previsao_id: previsao, preco_kg: r > 0 ? r : null, observacao: obs.trim() || null })} />}
     </div>
   )
 }
@@ -1775,7 +1789,7 @@ function TelaDespesca({ viveiros, clientes, previsoes, onSalvar, tabela, semReal
         : <ListaPrevisoes previsoes={previsoes} viveiros={viveiros} clientes={clientes} onNova={() => setNova(true)}
             onLancar={(p) => { setInicial({ vid: viveiros.find((v) => v.ciclo?.id === p.ciclo_id)?.id, previsaoId: p.id }); setAba('despesca') }}
             onCancelar={(p) => { const d = { ...p, status: 'cancelada' }; delete d.valor_prev; delete d.criado_em; salvar('previsao', d) }} />)}
-      {aba === 'despesca' && <FormDespesca key={inicial?.previsaoId || 'nova'} viveiros={viveiros} clientes={clientes} inicial={inicial}
+      {aba === 'despesca' && <FormDespesca key={inicial?.previsaoId || 'nova'} viveiros={viveiros} clientes={clientes} inicial={inicial} tabela={tabela}
         onSalvar={(t, d) => onSalvar(t, d, null, 'inicio')} />}
       {aba === 'realizadas' && <DespescasRealizadas viveiros={viveiros} compacto />}
     </div>
@@ -1794,7 +1808,7 @@ export function DespescasRealizadas({ viveiros, compacto }) {
     const desde = new Date(Date.now() - dias * 864e5).toISOString().slice(0, 10)
     ;(async () => {
       try {
-        const d = await supabase.from('despescas').select('id, ciclo_id, data, hora, tipo, biomassa_kg, peso_medio_g, populacao, previsao_id, observacao, lancado_por')
+        const d = await supabase.from('despescas').select('id, ciclo_id, data, hora, tipo, biomassa_kg, peso_medio_g, populacao, previsao_id, preco_kg, observacao, lancado_por')
           .gte('data', desde).order('data', { ascending: false }).order('hora', { ascending: false })
         if (d.error) throw d.error
         const cids = [...new Set(d.data.map((x) => x.ciclo_id))], dids = d.data.map((x) => x.id)
@@ -1813,7 +1827,7 @@ export function DespescasRealizadas({ viveiros, compacto }) {
           const p = pv.data.find((r) => r.id === x.previsao_id)
           const h = vh.data.find((r) => r.despesca_id === x.id)
           const kg = Number(x.biomassa_kg)
-          const valor = notas.length ? notas.reduce((s, n) => s + Number(n.valor_total), 0) : h ? Number(h.faturamento) : p?.preco_kg_prev ? Number(p.preco_kg_prev) * kg : null
+          const valor = notas.length ? notas.reduce((s, n) => s + Number(n.valor_total), 0) : h ? Number(h.faturamento) : x.preco_kg != null ? Number(x.preco_kg) * kg : p?.preco_kg_prev ? Number(p.preco_kg_prev) * kg : null
           return { ...x, kg, viveiro: c.viveiro, codigo: c.codigo, fca: c.status === 'encerrado' && x.tipo !== 'parcial' ? c.fca : null,
             dias: c.data_povoamento ? Math.round((new Date(x.data) - new Date(c.data_povoamento)) / 864e5) : null,
             sobrev: c.pl_quantidade && x.populacao ? x.populacao / c.pl_quantidade * 100 : null,
@@ -1841,7 +1855,7 @@ export function DespescasRealizadas({ viveiros, compacto }) {
       <div key={x.id} className="etapa">
         <b>{x.viveiro} · {dataBR(x.data)} · {tipoTxt[x.tipo] || x.tipo}</b>
         <span>{n(x.kg)} kg · {n(x.peso_medio_g, 1)} g{x.dias != null ? ` · ${x.dias} dias` : ''}{x.sobrev != null ? ` · sobrev. ${n(x.sobrev, 1)}%` : ''}</span>
-        {(x.cliente || x.valor != null) && <small>{[x.cliente, x.nf && `NF ${x.nf}`, x.valor != null && `R$ ${n(x.valor, 2)}${x.estimado ? ' (previsão)' : ''}`].filter(Boolean).join(' · ')}</small>}
+        {(x.cliente || x.valor != null) && <small>{[x.cliente, x.nf && `NF ${x.nf}`, x.valor != null && `R$ ${n(x.valor, 2)}${x.estimado ? (x.preco_kg != null ? ' (sem nota)' : ' (previsão)') : ''}`].filter(Boolean).join(' · ')}</small>}
       </div>))}
   </>)
   return (
@@ -1858,7 +1872,7 @@ export function DespescasRealizadas({ viveiros, compacto }) {
               <td className="n">{x.dias ?? '–'}</td><td className="n">{n(x.kg)} kg</td><td className="n">{n(x.peso_medio_g, 2)} g</td>
               <td className="n">{n(x.populacao)}</td><td className="n">{x.sobrev != null ? `${n(x.sobrev, 1)}%` : '–'}</td><td className="n">{x.fca != null ? n(x.fca, 2) : '–'}</td>
               <td>{x.cliente || '–'}</td><td>{x.nf || '–'}</td>
-              <td className="n">{x.valor != null ? `R$ ${n(x.valor, 2)}` : '–'}{x.estimado && <><br /><small className="fonte">pela previsão</small></>}</td>
+              <td className="n">{x.valor != null ? `R$ ${n(x.valor, 2)}` : '–'}{x.estimado && <><br /><small className="fonte">{x.preco_kg != null ? 'preço da despesca' : 'pela previsão'}</small></>}</td>
               <td className="n">{x.valor != null && x.kg ? n(x.valor / x.kg, 2) : '–'}</td>
               <td><small>{x.lancado_por || ''}</small></td>
             </tr>))}</tbody>

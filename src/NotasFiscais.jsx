@@ -43,7 +43,7 @@ export default function NotasFiscais({ viveiros, online, admin }) {
         supabase.from('notas_fiscais').select('id, ambiente, serie, numero, chave, status, cliente_id, despesca_id, destinatario, itens, valor_total, valor_icms, emitida_em, autorizada_em, protocolo, cstat, motivo, lancado_por, pagamento, apresentame_id, apresentame_em, apresentame_por').order('criado_em', { ascending: false }).limit(200),
         supabase.from('clientes').select('*').eq('ativo', true).order('nome'),
         supabase.from('produtos_fiscais').select('*').eq('ativo', true).order('descricao'),
-        supabase.from('despescas').select('id, ciclo_id, data, tipo, biomassa_kg, peso_medio_g, previsao_id, previsoes_despesca(cliente_id, preco_kg_prev, vencimento)')
+        supabase.from('despescas').select('id, ciclo_id, data, tipo, biomassa_kg, peso_medio_g, previsao_id, preco_kg, previsoes_despesca(cliente_id, preco_kg_prev, vencimento)')
           .gte('data', new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10)).neq('tipo', 'perda_total').order('data', { ascending: false }),
       ])
       for (const r of [n, c, p, d]) if (r.error) throw r.error
@@ -104,7 +104,7 @@ function NovaNota({ cfg, clientes, produtos, despescas, notas, codViveiro, onCli
     const pv = d.previsoes_despesca
     if (pv?.cliente_id) setClienteId(pv.cliente_id)
     setVenc(pv?.vencimento || '')
-    setItens([{ codigo: produtos[0]?.codigo || '', quantidade: txt(Number(d.biomassa_kg)), valor_unit: pv?.preco_kg_prev != null ? txt(Number(pv.preco_kg_prev)) : '' }])
+    setItens([{ codigo: produtos[0]?.codigo || '', quantidade: txt(Number(d.biomassa_kg)), valor_unit: (d.preco_kg ?? pv?.preco_kg_prev) != null ? txt(Number(d.preco_kg ?? pv.preco_kg_prev)) : '' }])
     setPesoB(txt(Number(d.biomassa_kg)))
     setInfo((x) => x || `Despesca ${codViveiro(d.ciclo_id)} de ${d.data.split('-').reverse().join('/')}.`)
   }

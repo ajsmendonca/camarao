@@ -393,6 +393,10 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   Sugere kg = biomassa estimada − já previsto; avisa se passar da biomassa estimada, se a data der ≥110 dias de cultivo,
   peso menor que a última biometria, sem cliente ou sem preço. Lista com total previsto (kg e R$), atrasadas em vermelho,
   "Lançar despesca" (preenche kg e peso e liga `previsao_id`) e "Cancelar". Cartão do viveiro mostra "Despesca prev.".
+  **Preço da despesca (17/12/2026, pedido do Antônio: "o preço mudou para 28,50 porque a biometria na hora deu 19,50")**: `despescas.preco_kg` =
+  preço combinado na hora (FormDespesca: "Preço de venda", vem da previsão, atalho do preço de tabela pelo peso, mostra o valor; Registros corrige).
+  Vale sobre o da previsão em `vw_vendas`, `vw_ciclo_financeiro_historico`, Despescas realizadas, Ciclos encerrados, Fechamento e na emissão da NF-e
+  (preço unitário). V01 16/12 (1.736 kg, 19,5 g) gravado a R$ 28,50 = R$ 49.476 (NF 51 a R$ 26 foi cancelada; a nova nota vem com 28,50).
   Banco: despesca com `previsao_id` marca a previsão como **realizada**; despesca total/perda cancela as outras abertas.
   **Clientes e previsões têm preço: só o gestor lê (RLS)**.
   **Pedido de venda em PDF** (01/12/2026, pedido do Antônio): botão "📄 Pedido nº N (PDF)" em cada previsão (ação `pedido` do servidor

@@ -599,3 +599,4 @@ section .secao { margin-top: 6px; }
 .foto-nota .duas label.mais { align-self: stretch; text-align: center; cursor: pointer; display: flex; align-items: center; justify-content: center; min-height: 48px; }
 .foto-nota small.erro { color: #b3261e; font-weight: 700; }
 .historico .erro-envio { display: block; color: #b3261e; font-weight: 700; margin-top: 2px; }
+button.link { background: none; border: 0; padding: 0; color: var(--mar); text-decoration: underline; font: inherit; cursor: pointer; }

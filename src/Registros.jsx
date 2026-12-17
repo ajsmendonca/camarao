@@ -46,8 +46,8 @@ const TIPOS = {
     campos: [['data', 'Data', 'data'], ['hora', 'Hora', 'hora'], ['pl_quantidade', 'PL povoadas', 'int'], ['fornecedor', 'Laboratório', 'texto'], ['estagio', 'Estágio', 'texto'], ['observacao', 'Observação', 'texto']],
     resumo: (r) => `${fmt(r.pl_quantidade / 1000, 0)} mil PL${r.fornecedor ? ` · ${r.fornecedor}` : ''}` },
   despesca: { nome: 'Despesca', tabela: 'despescas', ordem: 'data',
-    campos: [['data', 'Data', 'data'], ['hora', 'Hora', 'hora'], ['biomassa_kg', 'Biomassa (kg)', 'num'], ['peso_medio_g', 'Peso médio (g)', 'num'], ['observacao', 'Observação', 'texto']],
-    resumo: (r) => r.tipo === 'perda_total' ? `perda total · ${r.observacao || ''}` : `${r.tipo} · ${fmt(r.biomassa_kg, 0)} kg · ${fmt(r.peso_medio_g, 1)} g` },
+    campos: [['data', 'Data', 'data'], ['hora', 'Hora', 'hora'], ['biomassa_kg', 'Biomassa (kg)', 'num'], ['peso_medio_g', 'Peso médio (g)', 'num'], ['preco_kg', 'Preço de venda (R$/kg)', 'num'], ['observacao', 'Observação', 'texto']],
+    resumo: (r) => r.tipo === 'perda_total' ? `perda total · ${r.observacao || ''}` : `${r.tipo} · ${fmt(r.biomassa_kg, 0)} kg · ${fmt(r.peso_medio_g, 1)} g${r.preco_kg != null ? ` · R$ ${fmt(r.preco_kg, 2)}/kg` : ''}` },
 }
 
 export default function Registros({ viveiros, produtos, online, onAlterado, podeEditar = false }) {

@@ -263,7 +263,7 @@ const ACOES = {
         valor = nf.reduce((s, n) => s + Number(n.valor_total || 0), 0); icms += nf.reduce((s, n) => s + Number(n.valor_icms || 0), 0)
         nfTxt = nf.map((n) => n.numero).join(', '); cliente = cliente || nf[0].destinatario?.nome || null
       } else if (h?.faturamento != null) { valor = Number(h.faturamento); nfTxt = h.nota_fiscal }
-      else if (pv?.preco_kg_prev != null && x.tipo !== 'perda_total') { valor = Number(pv.preco_kg_prev) * Number(x.biomassa_kg); estimado = true }
+      else if ((x.preco_kg ?? pv?.preco_kg_prev) != null && x.tipo !== 'perda_total') { valor = Number(x.preco_kg ?? pv.preco_kg_prev) * Number(x.biomassa_kg); estimado = true }
       return { ...x, valor, estimado, nf: nfTxt, cliente }
     })
     // ração e insumos por produto (custo médio móvel)
