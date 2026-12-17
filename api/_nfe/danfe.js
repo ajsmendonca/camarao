@@ -104,7 +104,8 @@ export async function danfePdf(nota, cfg) {
   y += 24
 
   // ---- fatura / duplicata (vencimento)
-  const venc = nota.pagamento?.vencimento
+  // só quando a duplicata está no XML (forma "Sem pagamento" não leva cobrança)
+  const venc = nota.xml ? (String(nota.xml).match(/<dVenc>([\d-]+)<\/dVenc>/) || [])[1] : nota.pagamento?.vencimento
   if (venc) {
     titulo('FATURA / DUPLICATA', y); y += 8
     cx(M, y, 110, 20, 'Número', '001')
@@ -120,7 +121,16 @@ export async function danfePdf(nota, cfg) {
   const lin1 = [['Base de cálculo do ICMS', brl(vProd)], ['Valor do ICMS', brl(nota.valor_icms)], ['Base de cálculo ICMS ST', '0,00'], ['Valor do ICMS ST', '0,00'],
     ['Valor aprox. dos tributos', '0,00'], ['Valor total dos produtos', brl(vProd)]]
   const lin2 = [['Valor do frete', '0,00'], ['Valor do seguro', '0,00'], ['Desconto', '0,00'], ['Outras despesas', '0,00'], ['Valor do IPI', '0,00'], ['Valor total da nota', brl(nota.valor_total)]]
-  for (const lin of [lin1, lin2]) {
+  // reforma tributária (IBS/CBS): valores destacados no XML autorizado; em 2026 não somam no total da nota
+  const xv = (t) => { const m = String(nota.xml || '').match(new RegExp(`<${t}>([\\d.]+)</${t}>`)); return m ? Number(m[1]) : null }
+  const linhas = [lin1, lin2]
+  if (xv('vBCIBSCBS') != null) {
+    const pc = (t) => xv(t) != null ? ` (${brl(xv(t), 2).replace(/,00$/, '')}%)` : ''
+    linhas.push([['Base de cálculo IBS/CBS', brl(xv('vBCIBSCBS'))], ['IBS estadual' + pc('pIBSUF'), brl(xv('vIBSUF') ?? 0)],
+      ['IBS municipal' + pc('pIBSMun'), brl(xv('vIBSMun') ?? 0)], ['Valor total do IBS', brl(xv('vIBS') ?? 0)],
+      ['CBS' + pc('pCBS'), brl(xv('vCBS') ?? 0)], ['Valor do PIS / COFINS', `${brl(xv('vPIS') ?? 0)} / ${brl(xv('vCOFINS') ?? 0)}`]])
+  }
+  for (const lin of linhas) {
     const w = W / lin.length
     lin.forEach(([r, v], i) => cx(M + i * w, y, w, 20, r, v, { alinha: 'right', negrito: i === lin.length - 1 }))
     y += 20

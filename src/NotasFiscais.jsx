@@ -22,7 +22,7 @@ const dataBR = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-d
 const so = (s) => String(s ?? '').replace(/\D/g, '')
 const docFmt = (s) => { const d = so(s); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : s || '' }
 const STATUS = { processando: ['⏳', 'Processando'], autorizada: ['✅', 'Autorizada'], rejeitada: ['⛔', 'Rejeitada'], cancelada: ['🚫', 'Cancelada'], denegada: ['⛔', 'Denegada'], inutilizada: ['➖', 'Inutilizada'] }
-export const FORMAS_PAG = { '15': 'Boleto bancário', '17': 'PIX', '01': 'Dinheiro', '03': 'Cartão de crédito', '05': 'Crédito loja', '90': 'Sem pagamento', '99': 'Outros' }
+export const FORMAS_PAG = { '15': 'Boleto bancário', '16': 'Depósito bancário', '18': 'Transferência (TED/DOC)', '17': 'PIX', '01': 'Dinheiro', '03': 'Cartão de crédito', '05': 'Crédito loja', '90': 'Sem pagamento', '99': 'Outros' }
 export const FRETES = { 1: 'Por conta do destinatário (FOB)', 0: 'Por conta do remetente (CIF)', 9: 'Sem transporte' }
 const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ')
 
@@ -118,11 +118,17 @@ function NovaNota({ cfg, clientes, produtos, despescas, notas, codViveiro, onCli
     return { it, p, q, vu, v, aliq, icms: Math.round(v * aliq) / 100, cfop: p ? (interna ? p.cfop_interna : p.cfop_interestadual) : '' }
   })
   const total = calc.reduce((s, c) => s + c.v, 0), totIcms = calc.reduce((s, c) => s + c.icms, 0)
+  // IBS/CBS (reforma tributária): destacados por item, não somam no total em 2026 — mesma conta do XML
+  const pad = cfg?.padroes || {}
+  const rf = pad.ibscbs === false || pad.ibscbs === 'false' ? null : { uf: Number(pad.p_ibs_uf ?? 0.1), mun: Number(pad.p_ibs_mun ?? 0), cbs: Number(pad.p_cbs ?? 0.9) }
+  const somaRf = (k) => calc.reduce((s, c) => s + Math.round(c.v * rf[k]) / 100, 0)
   const faltaCad = cli ? faltandoFiscal(cli) : []
   const problemas = []
   if (!cli) problemas.push('escolha o cliente')
   else if (faltaCad.length) problemas.push(`complete o cadastro fiscal do cliente (${faltaCad.join(', ')})`)
   if (calc.some((c) => !c.p || !(c.q > 0) || !(c.vu > 0))) problemas.push('informe produto, quantidade e preço de cada item')
+  // venda não é "Sem pagamento": com essa forma a nota sai sem duplicata/vencimento e com valor pago zero (aconteceu na NF 52)
+  if (forma === '90') problemas.push('em venda, escolha a forma de pagamento (boleto, depósito, transferência, PIX…): "Sem pagamento" tira a duplicata e o vencimento da nota')
   const emitir = async () => {
     if (!conf) return setConf(true)
     setEnviando(true); setRes(null)
@@ -173,6 +179,8 @@ function NovaNota({ cfg, clientes, produtos, despescas, notas, codViveiro, onCli
         <tfoot><tr><td><button className="e-link" onClick={() => setItens((l) => [...l, { codigo: produtos[0]?.codigo || '', quantidade: '', valor_unit: '' }])}>+ item</button></td>
           <td colSpan={2} className="n"><b>Total da nota</b></td><td className="n"><b>{reais(total)}</b></td><td /><td className="n">{reais(totIcms)}</td><td /></tr></tfoot>
       </table></div>
+      {rf && total > 0 && <p className="p-nota">IBS/CBS destacados na nota (não somam no total em 2026): IBS estadual {fmt(rf.uf, 2)}% = <b>{reais(somaRf('uf'))}</b> ·
+        IBS municipal {fmt(rf.mun, 2)}% = <b>{reais(somaRf('mun'))}</b> · CBS {fmt(rf.cbs, 2)}% = <b>{reais(somaRf('cbs'))}</b> · PIS/COFINS CST 01 alíquota zero.</p>}
 
       <div className="nf-grade">
         <label className="nf-campo"><span>Frete</span><select value={frete} onChange={(e) => setFrete(e.target.value)}>
@@ -383,7 +391,7 @@ function DetalheNota({ nota, onAlterado }) {
 // Contas a receber no Apresenta.me (09/12/2026): receita da Barra Maricultura, plano Venda de camarão, com o cliente, o vencimento
 // (da nota/previsão) e o DANFE anexado (o Apresenta.me recusa XML; a chave vai nas observações). Quem grava é a Edge Function "apresentame" (a chave fica no servidor).
 const FORMAS_APM = { ticket: 'Boleto', pix: 'PIX', deposit: 'Depósito', ted: 'DOC / TED', cash: 'Dinheiro', check: 'Cheque' }
-const PAG_APM = { '15': 'ticket', '17': 'pix', '01': 'cash' }
+const PAG_APM = { '15': 'ticket', '16': 'deposit', '18': 'ted', '17': 'pix', '01': 'cash' }
 export function ReceitaApresentame({ nota, onAlterado, aberto = false }) {
   const [abrir, setAbrir] = useState(aberto)
   const [contas, setContas] = useState(null)

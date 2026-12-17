@@ -210,6 +210,11 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      código único, NCM 8 dígitos, CFOP 4) e desativar/reativar; a emissão só lista os ativos). Passar para produção pede confirmação.
    - **IBS/CBS (reforma tributária)**: incluído como na NF 48 — grupo `IBSCBS` por item (vBC, IBS UF 0,1%, IBS mun 0%, CBS 0,9%) e
      `IBSCBSTot`; alíquotas em `nfe_config.padroes` (p_ibs_uf, p_ibs_mun, p_cbs; `ibscbs:false` desliga). Padrões pelo XML: pagamento 01, indPres 0.
+   - **IBS/CBS no DANFE e na emissão (17/12/2026, pergunta do Antônio: "não vi a questão do IBS e CBS")**: o XML sempre levou (NF 52: base 49.476, IBS UF
+     0,1% R$ 49,48, CBS 0,9% R$ 445,28), mas o DANFE não mostrava: agora "Cálculo do imposto" tem a 3ª linha (base IBS/CBS, IBS estadual, municipal, total,
+     CBS, PIS/COFINS), lida do XML autorizado; a tela de emissão mostra os valores abaixo dos itens. Fatura/duplicata no DANFE só quando o XML tem `<dVenc>`.
+     NF 52 saiu com pagamento **"Sem pagamento" (tPag 90, vPag 0, sem duplicata)** — a emissão agora não aceita 90 em venda; formas novas 16 Depósito e
+     18 Transferência (Apresenta.me: deposit/ted).
    - `nfe_config.ultimo_teste` guarda o resultado do último "Testar conexão" (para conferir de fora).
    - Certificado A1 enviado pelo Antônio em 01/12/2026: **vence em 22/12/2026** — renovar.
    - **Vencimento e contas a receber no Apresenta.me (09/12/2026, pedido do Antônio: "vencimento já na emissão, vindo da previsão; ao gerar o
