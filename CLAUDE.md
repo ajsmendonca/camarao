@@ -232,7 +232,7 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      #81249298 (R$ 88.004, venc. 24/12); W F DOS SANTOS cadastrada no Apresenta.me (pessoa 11256654).
    - **Notas recebidas (22/12/2026, pedido do Antônio: "consulta das notas fiscais emitidas em nome da minha empresa")**: escritório › **📥 Notas
      recebidas** (`src/NotasRecebidas.jsx`). Servidor `api/nfe.js` ações `recebidas_consultar` (Distribuição DF-e do Ambiente Nacional,
-     `www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe`, distNSU a partir de `nfe_dist.ult_nsu`, lotes de 50, até 20 lotes/40 s; cStat 137 ou ult = max →
+     `www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe`, distNSU a partir de `nfe_dist.ult_nsu`, lotes de 50, até 20 lotes/40 s; 137 com ult < max segue lendo (trechos antigos já expirados: na 1ª consulta, 22/12, ult 0→50 com max 1.279); só quando ult = max →
      `proxima_em` = +1 h — a tela bloqueia o botão até lá, porque consultar antes dá 656 "consumo indevido" e bloqueia o certificado), `recebidas_manifestar`
      (evento no AN `www.nfe.fazenda.gov.br/NFeRecepcaoEvento4`, cOrgao 91: ciência 210210 em lotes de até 20 — libera o XML completo, que chega na próxima
      consulta —, confirmação 210200, desconhecimento 210220, operação não realizada 210240 com motivo; 573 = já registrada), `recebidas_baixar`

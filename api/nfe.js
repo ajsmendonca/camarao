@@ -400,7 +400,8 @@ const ACOES_RECEBIDAS = {
       cstat = campo(r, 'cStat'); motivo = campo(r, 'xMotivo')
       if (campo(r, 'ultNSU')) ult = Number(campo(r, 'ultNSU'))
       if (campo(r, 'maxNSU')) max = Number(campo(r, 'maxNSU'))
-      if (cstat === '137') { proxima = new Date(Date.now() + UMA_HORA); break }   // nenhum documento novo
+      // 137 = nenhum documento neste trecho. Se ainda há NSU à frente (documentos antigos já expiraram), segue; no fim, espera 1 hora
+      if (cstat === '137') { if (max != null && ult < max) continue; proxima = new Date(Date.now() + UMA_HORA); break }
       if (cstat !== '138') { if (cstat === '656') proxima = new Date(Date.now() + UMA_HORA); break }
       const docs = lerLote(r)
       tot.documentos += docs.length
