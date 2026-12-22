@@ -12,8 +12,9 @@ export const bl = (xml, nome) => (String(xml ?? '').match(new RegExp(`<${nome}(?
 const num = (v) => v == null || v === '' ? null : Number(v)
 
 // pedido à Distribuição DF-e: pelo último NSU (lote de até 50 documentos) ou por uma chave
-export function montaDist({ ambiente, cUF, cnpj, ultNSU, chave }) {
+export function montaDist({ ambiente, cUF, cnpj, ultNSU, chave, nsu }) {
   const pedido = chave ? `<consChNFe><chNFe>${chave}</chNFe></consChNFe>`
+    : nsu ? `<consNSU><NSU>${String(nsu).padStart(15, '0')}</NSU></consNSU>`
     : `<distNSU><ultNSU>${String(ultNSU || 0).padStart(15, '0')}</ultNSU></distNSU>`
   return `<distDFeInt xmlns="${NS}" versao="1.01"><tpAmb>${ambiente}</tpAmb><cUFAutor>${cUF}</cUFAutor><CNPJ>${so(cnpj)}</CNPJ>${pedido}</distDFeInt>`
 }
