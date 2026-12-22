@@ -13,6 +13,8 @@ const SERVICOS = {
   // Ambiente Nacional (22/12/2026): notas emitidas contra o CNPJ da empresa e a manifestação do destinatário
   distribuicao:{ host: { 1: 'www1.nfe.fazenda.gov.br', 2: 'hom1.nfe.fazenda.gov.br' }, path: '/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx',
                  ws: 'NFeDistribuicaoDFe', metodo: 'nfeDistDFeInteresse', embrulho: true },
+  cadastro:    { host: { 1: 'cad.svrs.rs.gov.br', 2: 'cad-homologacao.svrs.rs.gov.br' }, path: '/ws/cadconsultacadastro/cadconsultacadastro4.asmx',
+                 ws: 'CadConsultaCadastro4', metodo: 'consultaCadastro' },
   eventoAN:    { host: { 1: 'www.nfe.fazenda.gov.br', 2: 'hom1.nfe.fazenda.gov.br' }, path: '/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx',
                  ws: 'NFeRecepcaoEvento4', metodo: 'nfeRecepcaoEvento' },
 }

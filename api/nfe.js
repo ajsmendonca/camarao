@@ -473,6 +473,14 @@ const ACOES_RECEBIDAS = {
     return { pedido, resposta: r.replace(/(<docZip[^>]*>)[^<]*/g, '$1…').slice(0, 4000) }
   },
 
+  // situação da inscrição estadual no cadastro da SEFAZ (como os fornecedores a veem)
+  async cadastro_sefaz(b, u) {
+    const { cert, cnpj, cfg } = await contextoRecebidas(u)
+    const uf = b.uf || cfg.emitente?.uf || 'SE', doc = so(b.cnpj || cnpj)
+    const r = await chamar('cadastro', 1, `<ConsCad xmlns="${NS}" versao="2.00"><infCons><xServ>CONS-CAD</xServ><UF>${uf}</UF><CNPJ>${doc}</CNPJ></infCons></ConsCad>`, cert)
+    return { resposta: r.slice(0, 4000) }
+  },
+
   async recebidas_xml(b, u) {
     const n = ok(await u.db.from('nfe_recebidas').select('chave, xml').eq('chave', b.chave).single())
     if (!n.xml) throw erro('Esta nota ainda não tem o XML completo')
