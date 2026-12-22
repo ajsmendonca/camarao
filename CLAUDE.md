@@ -242,6 +242,11 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      nº/série tirados da chave, emissão, valor, situação, xml, itens jsonb, manifestação) e `nfe_dist` (controle do NSU e da próxima consulta), só gestor;
      view `vw_nfe_recebidas` com a conferência: lançamento no Apresenta.me (chave nas observações — como o Sistema de Vistos grava — ou fornecedor pelo
      CNPJ + valor ± R$ 0,02 entre −45 e +90 dias) e recebimento no estoque (mesmo nº de NF entre −5 e +60 dias). A SEFAZ só devolve os últimos 90 dias.
+     **Achado em 22/12/2026**: para a Barra a SEFAZ **não entrega nem o resumo** antes da ciência — a varredura de todos os NSUs (até 1.279) veio vazia
+     e o consChNFe da NF 123 da Agrocam (destinatária Barra) deu 137; depois da ciência (aceita; o serviço de eventos do AN responde em
+     `nfeRecepcaoEventoNFResult`, corrigido em sefaz.js) a nota chegou completa na consulta seguinte (NSU 1.280, 2 itens). Caminho: ciência pela chave
+     (chaves vindas do Apresenta.me/Sistema de Vistos, dos PDFs dos recebimentos ou digitadas); `recebidas_manifestar` grava a linha mesmo antes da nota chegar.
+     Ação `recebidas_diagnostico` mostra a resposta crua da SEFAZ.
      Próximo passo possível: usar os itens do XML ao ligar a nota a um recebimento/entrada de estoque.
    - Não suportado ainda: venda a consumidor final de outro estado (DIFAL), NFC-e. XML validado contra os XSD oficiais do pacote PL_010 v1.30 nos testes locais.
 
