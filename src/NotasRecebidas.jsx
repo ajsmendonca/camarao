@@ -59,6 +59,23 @@ export default function NotasRecebidas({ online }) {
     setOcupado(null); carregar()
   }
   const pendentes = (lista || []).filter((n) => !n.completa && !n.manifestacao && n.situacao === 'autorizada')
+  const aguardandoXml = (lista || []).filter((n) => !n.completa && n.manifestacao && n.situacao === 'autorizada')
+  const buscarPendentes = async () => {
+    setOcupado('pendentes'); setMsg(null)
+    try {
+      const r = await nfe('recebidas_buscar_pendentes')
+      setMsg({ ok: true, texto: `Buscadas ${r.tentadas} nota(s) pela chave: ${r.completas} chegaram completas` + (r.aguardando ? `, ${r.aguardando} a SEFAZ ainda está preparando (tente mais tarde).` : '.') })
+    } catch (e) { setMsg({ ok: false, texto: e.message }) }
+    setOcupado(null); carregar()
+  }
+  // com a tela aberta, consulta sozinha assim que a SEFAZ libera
+  useEffect(() => {
+    if (!dist?.proxima_em || !online || MODO_DEMO) return
+    const falta = new Date(dist.proxima_em) - new Date()
+    if (falta <= 0 || falta > 2 * 3600e3) return
+    const t = setTimeout(() => consultar(), falta + 5000)
+    return () => clearTimeout(t)
+  }, [dist?.proxima_em, online]) // eslint-disable-line
   const ciencia = async (chaves) => {
     if (!chaves && !confCiencia) return setConfCiencia(true)
     setOcupado('ciencia'); setMsg(null); setConfCiencia(false)
@@ -83,9 +100,11 @@ export default function NotasRecebidas({ online }) {
       <section className="p-bloco">
         <h2>Consulta na SEFAZ</h2>
         <p className="p-nota">Notas fiscais emitidas contra o CNPJ da Barra Maricultura por qualquer fornecedor, buscadas no Ambiente Nacional com o certificado digital.
-          A SEFAZ guarda só os <b>últimos 90 dias</b> e, quando não há nada novo, só aceita outra consulta <b>1 hora depois</b> (antes disso bloqueia o certificado).</p>
+          A SEFAZ guarda só os <b>últimos 90 dias</b> e, quando não há nada novo, só aceita outra consulta <b>1 hora depois</b> (regra da SEFAZ; antes disso ela bloqueia o certificado). Com esta tela aberta, a consulta é feita sozinha na hora liberada.
+          Enquanto isso, as notas já manifestadas podem ser buscadas uma a uma pela chave, sem esperar.</p>
         <div className="e-acoes">
           <button className="e-primario" onClick={consultar} disabled={!!ocupado || bloqueada}>{ocupado === 'consulta' ? 'Consultando a SEFAZ…' : bloqueada ? `Próxima consulta às ${hora(dist.proxima_em)}` : '🔎 Consultar notas novas'}</button>
+          {aguardandoXml.length > 0 && <button onClick={buscarPendentes} disabled={!!ocupado}>{ocupado === 'pendentes' ? 'Buscando…' : `⬇️ Buscar agora as notas já manifestadas (${aguardandoXml.length})`}</button>}
           {pendentes.length > 0 && <button onClick={() => ciencia()} disabled={!!ocupado} className={confCiencia ? 'e-primario' : ''}>
             {ocupado === 'ciencia' ? 'Registrando…' : confCiencia ? `Confirmar ciência de ${Math.min(pendentes.length, 20)} nota(s)` : `📥 Baixar notas completas (${pendentes.length} só com resumo)`}</button>}
           <button onClick={carregar} disabled={!!ocupado}>Atualizar lista</button>

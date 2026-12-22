@@ -474,6 +474,24 @@ const ACOES_RECEBIDAS = {
     return g
   },
 
+  // busca pela chave as notas já manifestadas que ainda não têm o XML (22/12/2026: a espera de 1 hora da SEFAZ vale só para a consulta
+  // por NSU sem documentos novos; a consulta por chave pode ser feita antes). Até 10 por vez; para no 656 (consumo indevido)
+  async recebidas_buscar_pendentes(b, u) {
+    const pend = ok(await u.db.from('nfe_recebidas').select('chave').not('manifestacao', 'is', null).is('xml', null).eq('situacao', 'autorizada')
+      .order('manifestado_em').limit(10)).map((r) => r.chave)
+    const { cert, cnpj, cUF, amb } = await contextoRecebidas(u)
+    let completas = 0, aguardando = 0, cstat = null, motivo = null
+    for (const chave of pend) {
+      const r = await chamar('distribuicao', amb, montaDist({ ambiente: amb, cUF, cnpj, chave }), cert)
+      cstat = campo(r, 'cStat'); motivo = campo(r, 'xMotivo')
+      if (cstat === '656') break
+      if (cstat === '138') { const g = await gravaDocs(u, lerLote(r), cnpj); completas += g.completas; if (!g.completas) aguardando++ }
+      else aguardando++
+    }
+    if (cstat === '656') throw erro(`A SEFAZ pediu para esperar (656): ${motivo}. Já vieram ${completas} nota(s).`)
+    return { tentadas: pend.length, completas, aguardando }
+  },
+
   // diagnóstico: resposta da SEFAZ sem os documentos (para conferir ambiente, versão e mensagens)
   async recebidas_diagnostico(b, u) {
     const { cert, cnpj, cUF, amb } = await contextoRecebidas(u)
