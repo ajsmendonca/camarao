@@ -600,3 +600,12 @@ section .secao { margin-top: 6px; }
 .foto-nota small.erro { color: #b3261e; font-weight: 700; }
 .historico .erro-envio { display: block; color: #b3261e; font-weight: 700; margin-top: 2px; }
 button.link { background: none; border: 0; padding: 0; color: var(--mar); text-decoration: underline; font: inherit; cursor: pointer; }
+/* Notas recebidas (SEFAZ) */
+.p-filtros .sep { width: 10px; }
+.p-filtros .e-busca, .e-acoes .e-busca { padding: 7px 10px; border: 1px solid var(--linha); border-radius: 8px; font: inherit; font-size: 14px; min-width: 200px; }
+.nf-receb td { vertical-align: top; }
+.nf-receb .erro, .nf-detalhe .erro, .nf-receb small.erro { color: #b3261e; font-weight: 600; }
+.nf-receb tr.riscada td { color: var(--cinza); text-decoration: line-through; }
+.nf-receb tr.riscada td:last-child { text-decoration: none; }
+.nf-detalhe { padding: 6px 4px 10px; }
+.nf-detalhe table { margin: 6px 0 10px; }

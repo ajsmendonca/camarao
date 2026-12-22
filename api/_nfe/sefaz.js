@@ -10,6 +10,11 @@ const SERVICOS = {
   consulta:    { path: '/ws/NfeConsulta/NfeConsulta4.asmx', ws: 'NFeConsultaProtocolo4', metodo: 'nfeConsultaNF' },
   evento:      { path: '/ws/recepcaoevento/recepcaoevento4.asmx', ws: 'NFeRecepcaoEvento4', metodo: 'nfeRecepcaoEvento' },
   inutilizacao:{ path: '/ws/nfeinutilizacao/nfeinutilizacao4.asmx', ws: 'NFeInutilizacao4', metodo: 'nfeInutilizacaoNF' },
+  // Ambiente Nacional (22/12/2026): notas emitidas contra o CNPJ da empresa e a manifestação do destinatário
+  distribuicao:{ host: { 1: 'www1.nfe.fazenda.gov.br', 2: 'hom1.nfe.fazenda.gov.br' }, path: '/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx',
+                 ws: 'NFeDistribuicaoDFe', metodo: 'nfeDistDFeInteresse', embrulho: true },
+  eventoAN:    { host: { 1: 'www.nfe.fazenda.gov.br', 2: 'hom1.nfe.fazenda.gov.br' }, path: '/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx',
+                 ws: 'NFeRecepcaoEvento4', metodo: 'nfeRecepcaoEvento' },
 }
 
 // Os servidores da SEFAZ usam certificados da cadeia ICP-Brasil, que não vêm na lista padrão do Node. Tentamos primeiro com a
@@ -48,18 +53,20 @@ function post(host, path, corpo, acao, cert, verificar) {
 
 export async function chamar(servico, ambiente, xmlDados, cert) {
   const s = SERVICOS[servico]
-  const host = process.env.NFE_SEFAZ_HOST_TESTE || HOST[ambiente]   // a variável só existe nos testes locais
+  const host = process.env.NFE_SEFAZ_HOST_TESTE || (s.host || HOST)[ambiente]   // a variável só existe nos testes locais
   const ns = `http://www.portalfiscal.inf.br/nfe/wsdl/${s.ws}`
   const corpo = '<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ' +
     'xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body>' +
-    `<nfeDadosMsg xmlns="${ns}">${xmlDados}</nfeDadosMsg></soap12:Body></soap12:Envelope>`
+    (s.embrulho   // a Distribuição DF-e usa o formato antigo: a mensagem vai dentro do elemento do método
+      ? `<${s.metodo} xmlns="${ns}"><nfeDadosMsg>${xmlDados}</nfeDadosMsg></${s.metodo}>`
+      : `<nfeDadosMsg xmlns="${ns}">${xmlDados}</nfeDadosMsg>`) + '</soap12:Body></soap12:Envelope>'
   const acao = `${ns}/${s.metodo}`
   let resp
   try { resp = await post(host, s.path, corpo, acao, cert, true) } catch (e) {
     if (!ERROS_CADEIA.has(e.code)) throw e
     resp = await post(host, s.path, corpo, acao, cert, false)
   }
-  const m = resp.match(/<nfeResultMsg[^>]*>([\s\S]*)<\/nfeResultMsg>/)
+  const m = resp.match(/<nfeResultMsg[^>]*>([\s\S]*)<\/nfeResultMsg>/) || resp.match(/<nfeDistDFeInteresseResult[^>]*>([\s\S]*)<\/nfeDistDFeInteresseResult>/)
   if (!m) {
     const falha = (resp.match(/<(?:soap:|env:)?Text[^>]*>([\s\S]*?)<\/(?:soap:|env:)?Text>/) || resp.match(/<faultstring>([\s\S]*?)<\/faultstring>/) || [])[1]
     throw new Error('Resposta inesperada da SEFAZ' + (falha ? ': ' + falha : ''))

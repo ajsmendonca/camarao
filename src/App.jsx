@@ -8,6 +8,7 @@ import Painel from './Painel'
 import Registros from './Registros'
 import Cadastros from './Cadastros'
 import NotasFiscais, { ConfigFiscal } from './NotasFiscais'
+import NotasRecebidas from './NotasRecebidas'
 import { PaginaRacao, PaginaBiometria, PaginaAgua, PaginaOcorrencias, PaginaInsumos, LogAlteracoes } from './Acompanhamento'
 import { Escritorio, MENU, SoOnline, PaginaCiclos, PlanoTabela, PaginaEstoque, PaginaFinanceiro, PaginaConfig, AjusteSobrevivencia } from './Escritorio'
 import { BotaoFechamento } from './Financeiro'
@@ -373,6 +374,7 @@ export default function App() {
           {pagina === 'estoque' && <PaginaEstoque produtos={produtos} viveiros={viveiros} online={online}>
             <TelaEstoque produtos={produtos} viveiros={viveiros} gestor semSaldo onSalvar={salvar} /></PaginaEstoque>}
           {pagina === 'notas' && <NotasFiscais viveiros={viveiros} online={online} admin={admin} />}
+          {pagina === 'recebidas' && <NotasRecebidas online={online} />}
           {pagina === 'financeiro' && <PaginaFinanceiro cad={cad} viveiros={viveiros} produtos={produtos} online={online} onAlterado={recarregaCad} />}
           {pagina === 'lancamentos' && <SoOnline online={online}><div className="painel"><section className="p-bloco e-form e-estreito">
             <Registros viveiros={viveiros} produtos={produtos} online={online} podeEditar={admin} onAlterado={recarregaCad} /></section>

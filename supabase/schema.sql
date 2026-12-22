@@ -1412,3 +1412,85 @@ from (
 ) v
 join vw_custo_ciclo cc on cc.ciclo_id = v.ciclo_id and cc.status = 'encerrado'
 left join vw_imposto_ciclo ic on ic.ciclo_id = v.ciclo_id;
+
+-- ==================== NF-e recebidas (22/12/2026, pedido do Antônio) ====================
+-- Notas emitidas contra o CNPJ da empresa, buscadas na SEFAZ (Distribuição DF-e do Ambiente Nacional) com o certificado A1.
+-- A SEFAZ manda primeiro o resumo (resNFe); o XML completo (procNFe) vem depois da "ciência da operação" (evento 210210).
+create table if not exists nfe_recebidas (
+  chave           text primary key check (chave ~ '^\d{44}$'),
+  nsu             bigint,
+  emit_cnpj       text,
+  emit_nome       text,
+  emit_ie         text,
+  numero          integer generated always as (substr(chave, 26, 9)::integer) stored,
+  serie           integer generated always as (substr(chave, 23, 3)::integer) stored,
+  emissao         timestamptz,
+  valor           numeric(14,2),
+  tipo_nf         smallint,                       -- 0 entrada, 1 saída (do ponto de vista do emitente)
+  situacao        text not null default 'autorizada' check (situacao in ('autorizada','denegada','cancelada')),
+  protocolo       text,
+  natureza        text,
+  xml             text,                           -- procNFe completo (depois da ciência)
+  itens           jsonb,                          -- [{codigo, descricao, ncm, cfop, unidade, quantidade, valor_unit, valor}]
+  manifestacao    text check (manifestacao in ('ciencia','confirmada','desconhecida','nao_realizada')),
+  manifestado_em  timestamptz,
+  manifestado_por text,
+  manifest_motivo text,
+  observacao      text,
+  recebida_em     timestamptz not null default now(),
+  atualizado_em   timestamptz not null default now()
+);
+create index if not exists ix_nfe_receb_emissao on nfe_recebidas(emissao desc);
+
+-- controle da consulta (a SEFAZ bloqueia quem consulta de novo em menos de 1 hora quando não há documento novo)
+create table if not exists nfe_dist (
+  id             integer primary key default 1 check (id = 1),
+  ult_nsu        bigint not null default 0,
+  max_nsu        bigint,
+  consultado_em  timestamptz,
+  proxima_em     timestamptz,
+  cstat          text,
+  motivo         text,
+  novas          integer,
+  consultado_por text
+);
+insert into nfe_dist (id) values (1) on conflict do nothing;
+
+alter table nfe_recebidas enable row level security;
+alter table nfe_dist enable row level security;
+drop policy if exists nfe_receb_gestor on nfe_recebidas;
+create policy nfe_receb_gestor on nfe_recebidas for select using (eh_gestor());
+drop policy if exists nfe_receb_gestor_ins on nfe_recebidas;
+create policy nfe_receb_gestor_ins on nfe_recebidas for insert with check (eh_gestor());
+drop policy if exists nfe_receb_gestor_upd on nfe_recebidas;
+create policy nfe_receb_gestor_upd on nfe_recebidas for update using (eh_gestor()) with check (eh_gestor());
+drop policy if exists nfe_receb_admin_del on nfe_recebidas;
+create policy nfe_receb_admin_del on nfe_recebidas for delete using (eh_admin());
+drop policy if exists nfe_dist_gestor on nfe_dist;
+create policy nfe_dist_gestor on nfe_dist for select using (eh_gestor());
+drop policy if exists nfe_dist_gestor_upd on nfe_dist;
+create policy nfe_dist_gestor_upd on nfe_dist for update using (eh_gestor()) with check (eh_gestor());
+
+-- notas recebidas com a conferência: lançada no Apresenta.me (pela chave nas observações, senão fornecedor + valor) e recebimento no estoque (nº da NF)
+create or replace view vw_nfe_recebidas with (security_invoker = true) as
+select r.chave, r.nsu, r.emit_cnpj, r.emit_nome, r.emit_ie, r.numero, r.serie, r.emissao, r.valor, r.tipo_nf, r.situacao, r.protocolo, r.natureza,
+  r.xml is not null as completa, r.itens, r.manifestacao, r.manifestado_em, r.manifestado_por, r.manifest_motivo, r.observacao, r.recebida_em,
+  ap.apresentame_id, ap.plano_nome as apresentame_plano, ap.como as apresentame_como,
+  rc.recebimentos
+from nfe_recebidas r
+left join lateral (
+  select f.apresentame_id, f.plano_nome, case when f.observacoes like '%' || r.chave || '%' then 'chave' else 'fornecedor e valor' end as como
+  from financeiro_lancamentos f
+  left join fornecedores fo on fo.apresentame_person_id = f.pessoa_id
+  where f.tipo = 'debit' and (f.observacoes like '%' || r.chave || '%'
+     or (regexp_replace(coalesce(fo.documento, ''), '\D', '', 'g') = r.emit_cnpj and abs(f.valor - r.valor) < 0.02
+         and coalesce(f.competencia, f.data) between r.emissao::date - 45 and r.emissao::date + 90))
+  order by (f.observacoes like '%' || r.chave || '%') desc, abs(coalesce(f.competencia, f.data) - r.emissao::date)
+  limit 1
+) ap on true
+left join lateral (
+  select count(*)::int as recebimentos from estoque_movimentos m
+  where m.tipo = 'entrada' and m.nf_numero is not null
+    and ltrim(regexp_replace(m.nf_numero, '\D', '', 'g'), '0') = r.numero::text
+    and m.data between r.emissao::date - 5 and r.emissao::date + 60
+) rc on true;

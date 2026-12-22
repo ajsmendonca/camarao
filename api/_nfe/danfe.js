@@ -62,7 +62,7 @@ export async function danfePdf(nota, cfg) {
   doc.font('Helvetica-Bold').fontSize(12).text('DANFE', M + 220, y + 6, { width: 92, align: 'center' })
   doc.font('Helvetica').fontSize(6.5).text('DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRÔNICA', M + 224, y + 22, { width: 84, align: 'center' })
   doc.fontSize(8).text('0 - ENTRADA\n1 - SAÍDA', M + 226, y + 44, { width: 60 })
-  doc.lineWidth(0.6).rect(M + 286, y + 45, 16, 16).stroke().font('Helvetica-Bold').fontSize(10).text('1', M + 286, y + 49, { width: 16, align: 'center' })
+  doc.lineWidth(0.6).rect(M + 286, y + 45, 16, 16).stroke().font('Helvetica-Bold').fontSize(10).text(String(nota.tipo_nf ?? 1), M + 286, y + 49, { width: 16, align: 'center' })
   doc.font('Helvetica-Bold').fontSize(9).text(`Nº ${String(nota.numero).padStart(9, '0').replace(/(\d{3})(\d{3})(\d{3})/, '$1.$2.$3')}`, M + 220, y + 70, { width: 92, align: 'center' })
   doc.text(`SÉRIE ${String(nota.serie).padStart(3, '0')}`, M + 220, y + 82, { width: 92, align: 'center' })
   doc.font('Helvetica').fontSize(8).text('FOLHA 1/1', M + 220, y + 96, { width: 92, align: 'center' })

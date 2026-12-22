@@ -10,6 +10,7 @@ import { pedidoPdf } from './_nfe/pedido.js'
 import { fechamentoPdf } from './_nfe/fechamento.js'
 import { painelPdf } from './_nfe/painel.js'
 import { agoraBR } from './_nfe/pdfbase.js'
+import { montaDist, lerLote, deResumo, deCompleta, deEvento, montaManifestacao, danfeDeXml, MANIF, MANIF_POR_TP } from './_nfe/recebidas.js'
 
 export const config = { maxDuration: 60 }
 
@@ -343,6 +344,141 @@ const ACOES = {
 }
 
 // grava o resultado da autorização
+// ---------------- NF-e recebidas (notas emitidas contra o CNPJ da empresa) ----------------
+const UMA_HORA = 3600e3
+const horaBr = (d) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+
+async function gravaDocs(u, docs, cnpj) {
+  const resumos = [], completas = [], eventos = []
+  for (const d of docs) {
+    if (d.schema.startsWith('resNFe')) resumos.push(deResumo(d.xml, d.nsu))
+    else if (d.schema.startsWith('procNFe')) completas.push(deCompleta(d.xml, d.nsu))
+    else if (d.schema.startsWith('resEvento') || d.schema.startsWith('procEventoNFe')) eventos.push(deEvento(d.xml))
+  }
+  // notas da própria empresa (quando ela aparece como emitente) não entram
+  const deFora = (r) => r.chave && r.emit_cnpj !== cnpj
+  const rs = resumos.filter(deFora), cs = completas.filter(deFora)
+  const chaves = [...new Set([...rs, ...cs].map((r) => r.chave))]
+  const ja = chaves.length ? ok(await u.db.from('nfe_recebidas').select('chave').in('chave', chaves)).map((r) => r.chave) : []
+  const agora = new Date().toISOString()
+  if (rs.length) ok(await u.db.from('nfe_recebidas').upsert(rs.map((r) => ({ ...r, atualizado_em: agora })), { onConflict: 'chave' }))
+  if (cs.length) ok(await u.db.from('nfe_recebidas').upsert(cs.map((r) => ({ ...r, atualizado_em: agora })), { onConflict: 'chave' }))
+  let canceladas = 0
+  for (const e of eventos) {
+    if (!e.chave) continue
+    if (e.tipo === '110111') {   // cancelada pelo fornecedor
+      const r = ok(await u.db.from('nfe_recebidas').update({ situacao: 'cancelada', atualizado_em: agora }).eq('chave', e.chave).select('chave'))
+      canceladas += r.length
+    } else if (MANIF_POR_TP[e.tipo] && e.cnpj === cnpj) {   // manifestação da própria empresa (feita aqui ou em outro sistema)
+      ok(await u.db.from('nfe_recebidas').update({ manifestacao: MANIF_POR_TP[e.tipo], manifestado_em: e.quando || agora, atualizado_em: agora })
+        .eq('chave', e.chave).is('manifestacao', null))
+    }
+  }
+  return { novas: chaves.filter((c) => !ja.includes(c)).length, completas: cs.length, canceladas }
+}
+
+async function contextoRecebidas(u) {
+  const cfg = await lerConfig(u.db)
+  const cert = await lerCertificado(u.db)
+  const cnpj = so(cfg.emitente?.cnpj)
+  if (cnpj.length !== 14) throw erro('CNPJ da empresa não configurado (Configurações › Nota fiscal)')
+  return { cfg, cert, cnpj, cUF: UF_COD[cfg.emitente?.uf] || 28, amb: 1 }   // notas recebidas: sempre o ambiente de produção
+}
+
+const ACOES_RECEBIDAS = {
+  // busca na SEFAZ os documentos novos (lotes de até 50) desde o último NSU
+  async recebidas_consultar(b, u) {
+    const dist = ok(await u.db.from('nfe_dist').select('*').eq('id', 1).single())
+    if (dist.proxima_em && new Date(dist.proxima_em) > new Date())
+      throw erro(`A SEFAZ só aceita nova consulta a partir das ${horaBr(dist.proxima_em)} (1 hora depois da última sem notas novas). Consultar antes bloqueia o certificado.`, 429)
+    const { cert, cnpj, cUF, amb } = await contextoRecebidas(u)
+    let ult = Number(dist.ult_nsu || 0), max = dist.max_nsu, cstat = null, motivo = null, proxima = null
+    const tot = { novas: 0, completas: 0, canceladas: 0, documentos: 0 }
+    const t0 = Date.now()
+    for (let i = 0; i < 20 && Date.now() - t0 < 40000; i++) {
+      const r = await chamar('distribuicao', amb, montaDist({ ambiente: amb, cUF, cnpj, ultNSU: ult }), cert)
+      cstat = campo(r, 'cStat'); motivo = campo(r, 'xMotivo')
+      if (campo(r, 'ultNSU')) ult = Number(campo(r, 'ultNSU'))
+      if (campo(r, 'maxNSU')) max = Number(campo(r, 'maxNSU'))
+      if (cstat === '137') { proxima = new Date(Date.now() + UMA_HORA); break }   // nenhum documento novo
+      if (cstat !== '138') { if (cstat === '656') proxima = new Date(Date.now() + UMA_HORA); break }
+      const docs = lerLote(r)
+      tot.documentos += docs.length
+      const g = await gravaDocs(u, docs, cnpj)
+      tot.novas += g.novas; tot.completas += g.completas; tot.canceladas += g.canceladas
+      if (max != null && ult >= max) { proxima = new Date(Date.now() + UMA_HORA); break }   // chegou ao fim: a próxima só daqui a 1 hora
+    }
+    ok(await u.db.from('nfe_dist').update({ ult_nsu: ult, max_nsu: max, consultado_em: new Date().toISOString(), proxima_em: proxima?.toISOString() || null,
+      cstat, motivo, novas: tot.novas, consultado_por: u.nome }).eq('id', 1))
+    if (!['137', '138'].includes(cstat)) throw erro(`A SEFAZ recusou a consulta (${cstat}): ${motivo}`)
+    return { ...tot, cstat, motivo, ult_nsu: ult, max_nsu: max, proxima_em: proxima, falta: max != null && ult < max }
+  },
+
+  // manifestação do destinatário: ciência (libera o XML completo) para várias notas; as outras, uma por vez
+  async recebidas_manifestar(b, u) {
+    const tipo = b.tipo || 'ciencia'
+    if (!MANIF[tipo]) throw erro('Manifestação desconhecida')
+    const just = String(b.justificativa || '').trim()
+    if (tipo === 'nao_realizada' && (just.length < 15 || just.length > 255)) throw erro('Informe o motivo (15 a 255 caracteres)')
+    let chaves = Array.isArray(b.chaves) ? b.chaves.filter((c) => /^\d{44}$/.test(c)) : null
+    if (!chaves) chaves = ok(await u.db.from('nfe_recebidas').select('chave').is('manifestacao', null).is('xml', null).eq('situacao', 'autorizada')
+      .order('emissao', { ascending: false }).limit(20)).map((r) => r.chave)
+    if (tipo !== 'ciencia' && chaves.length !== 1) throw erro('Escolha uma nota')
+    chaves = chaves.slice(0, 20)
+    if (!chaves.length) return { registradas: 0, falhas: [] }
+    const { cert, cnpj } = await contextoRecebidas(u)
+    const eventos = chaves.map((chave) => assinar(montaManifestacao({ ambiente: 1, cnpj, chave, tipo, justificativa: just, dhEvento: dataHoraBR() }).xml, 'infEvento', cert))
+    const r = await chamar('eventoAN', 1, `<envEvento xmlns="${NS}" versao="1.00"><idLote>${idLote()}</idLote>${eventos.join('')}</envEvento>`, cert)
+    const rets = r.match(/<retEvento[\s\S]*?<\/retEvento>/g) || []
+    if (!rets.length) throw erro(`A SEFAZ não registrou (${campo(r, 'cStat')}): ${campo(r, 'xMotivo')}`)
+    const agora = new Date().toISOString()
+    let registradas = 0
+    const falhas = []
+    for (const ret of rets) {
+      const ch = campo(ret, 'chNFe'), c = campo(ret, 'cStat'), m = campo(ret, 'xMotivo')
+      if (!ch) continue
+      if (['135', '136', '573'].includes(c)) {   // 573 = já registrada antes
+        registradas++
+        ok(await u.db.from('nfe_recebidas').update({ manifestacao: tipo, manifestado_em: agora, manifestado_por: u.nome, manifest_motivo: null,
+          observacao: tipo === 'nao_realizada' ? just : undefined, atualizado_em: agora }).eq('chave', ch))
+      } else {
+        falhas.push({ chave: ch, cStat: c, motivo: m })
+        ok(await u.db.from('nfe_recebidas').update({ manifest_motivo: `${c}: ${m}`, atualizado_em: agora }).eq('chave', ch))
+      }
+    }
+    return { registradas, falhas }
+  },
+
+  // busca uma nota pela chave (depois da ciência, para não esperar a próxima consulta)
+  async recebidas_baixar(b, u) {
+    if (!/^\d{44}$/.test(b.chave || '')) throw erro('Chave inválida')
+    const { cert, cnpj, cUF, amb } = await contextoRecebidas(u)
+    const r = await chamar('distribuicao', amb, montaDist({ ambiente: amb, cUF, cnpj, chave: b.chave }), cert)
+    const c = campo(r, 'cStat'), m = campo(r, 'xMotivo')
+    if (c === '656') ok(await u.db.from('nfe_dist').update({ proxima_em: new Date(Date.now() + UMA_HORA).toISOString(), cstat: c, motivo: m }).eq('id', 1))
+    if (c !== '138') throw erro(c === '632' || c === '640' ? 'A nota completa ainda não está liberada: faça a ciência da operação e tente de novo em alguns minutos.'
+      : `A SEFAZ não devolveu a nota (${c}): ${m}`)
+    const g = await gravaDocs(u, lerLote(r), cnpj)
+    if (!g.completas) throw erro('A SEFAZ devolveu só o resumo: faça a ciência da operação e tente de novo em alguns minutos.')
+    return g
+  },
+
+  async recebidas_xml(b, u) {
+    const n = ok(await u.db.from('nfe_recebidas').select('chave, xml').eq('chave', b.chave).single())
+    if (!n.xml) throw erro('Esta nota ainda não tem o XML completo')
+    return { nome: `NFe-${n.chave}.xml`, xml: n.xml.startsWith('<?xml') ? n.xml : '<?xml version="1.0" encoding="UTF-8"?>' + n.xml }
+  },
+
+  async recebidas_danfe(b, u) {
+    const n = ok(await u.db.from('nfe_recebidas').select('chave, xml, situacao, emit_nome, numero').eq('chave', b.chave).single())
+    if (!n.xml) throw erro('Esta nota ainda não tem o XML completo')
+    const { nota, cfg } = danfeDeXml(n.xml, n.situacao)
+    const pdf = await danfePdf(nota, cfg)
+    return { nome: `DANFE-${n.numero}-${String(n.emit_nome || '').replace(/[^\w]+/g, '-').slice(0, 30)}.pdf`, pdf_base64: pdf.toString('base64') }
+  },
+}
+Object.assign(ACOES, ACOES_RECEBIDAS)
+
 async function registraRetorno(u, nota, assinada, prot, r) {
   const c = campo(prot || r, 'cStat'), motivo = campo(prot || r, 'xMotivo')
   const agora = new Date().toISOString()
