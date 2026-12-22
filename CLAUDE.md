@@ -247,6 +247,13 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      `nfeRecepcaoEventoNFResult`, corrigido em sefaz.js) a nota chegou completa na consulta seguinte (NSU 1.280, 2 itens). Caminho: ciência pela chave
      (chaves vindas do Apresenta.me/Sistema de Vistos, dos PDFs dos recebimentos ou digitadas); `recebidas_manifestar` grava a linha mesmo antes da nota chegar.
      Ação `recebidas_diagnostico` mostra a resposta crua da SEFAZ.
+     **Depois (22/12/2026)**: consNSU 1.250/1.278/1.279 = 137 → o AN não tinha **nenhum** documento da Barra nos 90 dias (o manual diz que o resumo
+     vai ao destinatário sem manifestação; cadastro SEFAZ-SE normal: IE habilitada, cSit 1). Depois da 1ª consulta e da ciência da NF 123, a **NF 124
+     da Agrocam (emitida 22/12 10h15) chegou sozinha como resumo** (NSU 1.281) → os resumos voltaram a ser gerados; por isso a tela **consulta sozinha
+     ao abrir** (quando `proxima_em` já passou). **Ciência só até 10 dias da autorização** (596 nas 19 notas antigas do Apresenta.me); a confirmação
+     da operação tem prazo maior. Logo depois da ciência o consChNFe dá 137 (a SEFAZ leva minutos/horas para gerar o procNFe) — mensagem explica.
+     Conferência com o Apresenta.me pela chave usa só os 34 primeiros dígitos (o Vistos às vezes grava a chave com dígitos a mais na frente) ou
+     fornecedor (CNPJ do cadastro — vazio hoje — ou 1ª palavra do nome) + valor.
      Próximo passo possível: usar os itens do XML ao ligar a nota a um recebimento/entrada de estoque.
    - Não suportado ainda: venda a consumidor final de outro estado (DIFAL), NFC-e. XML validado contra os XSD oficiais do pacote PL_010 v1.30 nos testes locais.
 
