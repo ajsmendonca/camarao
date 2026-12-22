@@ -257,6 +257,10 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      **Decidido pelo Antônio (22/12/2026)**: (1) **ciência automática** em `recebidas_consultar` nas notas só com resumo, sem manifestação, emitidas
      nos últimos 9 dias (até 20 por consulta); (2) **confirmação da operação** (210200, aceita em lote) registrada nas 19 notas antigas conhecidas pelo
      Apresenta.me/recebimentos (Guaraves ×4, Agrocam NF 122, Innutri ×3, Petrox ×2, Casa do Agricultor ×2, Novo Material ×2, Pisolar ×2, I.B. ×2, Indiana) — 19 aceitas.
+     **Espera de 1 hora** (Antônio achou muito, 22/12/2026): é regra do manual ("aguardar um tempo mínimo de uma hora … caso receba a indicação que não
+     existem mais documentos", ultNSU = maxNSU) — não dá para encurtar a consulta por NSU. Para reduzir a espera: a tela, aberta, consulta sozinha na
+     hora liberada (timer até `proxima_em`), e o botão **"⬇️ Buscar agora as notas já manifestadas"** (`recebidas_buscar_pendentes`: consChNFe de até 10
+     notas manifestadas sem XML; para no 656) funciona a qualquer momento.
      Próximo passo possível: usar os itens do XML ao ligar a nota a um recebimento/entrada de estoque.
    - Não suportado ainda: venda a consumidor final de outro estado (DIFAL), NFC-e. XML validado contra os XSD oficiais do pacote PL_010 v1.30 nos testes locais.
 
