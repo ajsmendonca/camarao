@@ -464,6 +464,14 @@ const ACOES_RECEBIDAS = {
     return g
   },
 
+  // diagnóstico: resposta da SEFAZ sem os documentos (para conferir ambiente, versão e mensagens)
+  async recebidas_diagnostico(b, u) {
+    const { cert, cnpj, cUF, amb } = await contextoRecebidas(u)
+    const pedido = montaDist({ ambiente: amb, cUF, cnpj, chave: /^\d{44}$/.test(b.chave || '') ? b.chave : undefined, ultNSU: b.ult_nsu })
+    const r = await chamar('distribuicao', amb, pedido, cert)
+    return { pedido, resposta: r.replace(/(<docZip[^>]*>)[^<]*/g, '$1…').slice(0, 4000) }
+  },
+
   async recebidas_xml(b, u) {
     const n = ok(await u.db.from('nfe_recebidas').select('chave, xml').eq('chave', b.chave).single())
     if (!n.xml) throw erro('Esta nota ainda não tem o XML completo')
