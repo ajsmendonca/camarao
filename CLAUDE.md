@@ -230,6 +230,19 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      observações. Os lançamentos do Vistos com chave de NF-e também só têm o PDF) e `anexos` (reenviar). Uma nota só é lançada uma vez (409).
      **NF 49 e NF 50 lançadas em 10/12/2026** (pedido do Antônio: 15 dias, Sicredi, forma depósito): #81249297 (R$ 71.043, venc. 17/12) e
      #81249298 (R$ 88.004, venc. 24/12); W F DOS SANTOS cadastrada no Apresenta.me (pessoa 11256654).
+   - **Notas recebidas (22/12/2026, pedido do Antônio: "consulta das notas fiscais emitidas em nome da minha empresa")**: escritório › **📥 Notas
+     recebidas** (`src/NotasRecebidas.jsx`). Servidor `api/nfe.js` ações `recebidas_consultar` (Distribuição DF-e do Ambiente Nacional,
+     `www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe`, distNSU a partir de `nfe_dist.ult_nsu`, lotes de 50, até 20 lotes/40 s; cStat 137 ou ult = max →
+     `proxima_em` = +1 h — a tela bloqueia o botão até lá, porque consultar antes dá 656 "consumo indevido" e bloqueia o certificado), `recebidas_manifestar`
+     (evento no AN `www.nfe.fazenda.gov.br/NFeRecepcaoEvento4`, cOrgao 91: ciência 210210 em lotes de até 20 — libera o XML completo, que chega na próxima
+     consulta —, confirmação 210200, desconhecimento 210220, operação não realizada 210240 com motivo; 573 = já registrada), `recebidas_baixar`
+     (consChNFe de uma chave), `recebidas_xml`, `recebidas_danfe` (DANFE montado do XML do fornecedor, `danfeDeXml`). Leitura em `api/_nfe/recebidas.js`
+     (docZip gzip/base64; resNFe, procNFe, resEvento/procEventoNFe: cancelamento 110111 marca a nota cancelada; manifestações da empresa feitas em outro
+     sistema também são lidas). Notas em que a empresa é a emitente não entram. Sempre ambiente de produção. Banco: `nfe_recebidas` (chave, emitente,
+     nº/série tirados da chave, emissão, valor, situação, xml, itens jsonb, manifestação) e `nfe_dist` (controle do NSU e da próxima consulta), só gestor;
+     view `vw_nfe_recebidas` com a conferência: lançamento no Apresenta.me (chave nas observações — como o Sistema de Vistos grava — ou fornecedor pelo
+     CNPJ + valor ± R$ 0,02 entre −45 e +90 dias) e recebimento no estoque (mesmo nº de NF entre −5 e +60 dias). A SEFAZ só devolve os últimos 90 dias.
+     Próximo passo possível: usar os itens do XML ao ligar a nota a um recebimento/entrada de estoque.
    - Não suportado ainda: venda a consumidor final de outro estado (DIFAL), NFC-e. XML validado contra os XSD oficiais do pacote PL_010 v1.30 nos testes locais.
 
 - **Relatórios em PDF em cada tela** (03/12/2026, decidido com o Antônio: "que os relatórios já estejam em cada lugar, com um ícone em formato
