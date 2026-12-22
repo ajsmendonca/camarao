@@ -440,8 +440,9 @@ const ACOES_RECEBIDAS = {
       if (!ch) continue
       if (['135', '136', '573'].includes(c)) {   // 573 = já registrada antes
         registradas++
-        ok(await u.db.from('nfe_recebidas').update({ manifestacao: tipo, manifestado_em: agora, manifestado_por: u.nome, manifest_motivo: null,
-          observacao: tipo === 'nao_realizada' ? just : undefined, atualizado_em: agora }).eq('chave', ch))
+        // upsert: a nota pode ainda não ter vindo na consulta (ciência pela chave) — fica registrada e o resto chega depois
+        ok(await u.db.from('nfe_recebidas').upsert({ chave: ch, emit_cnpj: ch.slice(6, 20), manifestacao: tipo, manifestado_em: agora, manifestado_por: u.nome,
+          manifest_motivo: null, observacao: tipo === 'nao_realizada' ? just : undefined, atualizado_em: agora }, { onConflict: 'chave' }))
       } else {
         falhas.push({ chave: ch, cStat: c, motivo: m })
         ok(await u.db.from('nfe_recebidas').update({ manifest_motivo: `${c}: ${m}`, atualizado_em: agora }).eq('chave', ch))
