@@ -51,7 +51,9 @@ export default function NotasRecebidas({ online }) {
     setOcupado('consulta'); setMsg(null)
     try {
       const r = await nfe('recebidas_consultar')
-      const partes = [r.novas ? `${r.novas} nota(s) nova(s)` : 'nenhuma nota nova', r.completas ? `${r.completas} completa(s)` : '', r.canceladas ? `${r.canceladas} cancelada(s) pelo fornecedor` : ''].filter(Boolean)
+      const partes = [r.novas ? `${r.novas} nota(s) nova(s)` : 'nenhuma nota nova', r.completas ? `${r.completas} completa(s)` : '', r.canceladas ? `${r.canceladas} cancelada(s) pelo fornecedor` : '',
+        r.ciencia?.registradas ? `ciência automática em ${r.ciencia.registradas} (o XML completo chega numa próxima consulta)` : '',
+        r.ciencia?.falhas?.length ? `ciência não registrada em ${r.ciencia.falhas.length}: ${r.ciencia.falhas.map((f) => f.motivo).join('; ')}` : ''].filter(Boolean)
       setMsg({ ok: true, texto: `SEFAZ: ${partes.join(', ')}.` + (r.falta ? ' Ainda há documentos: consulte de novo.' : r.proxima_em ? ` Próxima consulta a partir das ${hora(r.proxima_em)}.` : '') })
     } catch (e) { setMsg({ ok: false, texto: e.message }) }
     setOcupado(null); carregar()

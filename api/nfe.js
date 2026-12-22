@@ -411,8 +411,16 @@ const ACOES_RECEBIDAS = {
     }
     ok(await u.db.from('nfe_dist').update({ ult_nsu: ult, max_nsu: max, consultado_em: new Date().toISOString(), proxima_em: proxima?.toISOString() || null,
       cstat, motivo, novas: tot.novas, consultado_por: u.nome }).eq('id', 1))
+    // ciência automática (22/12/2026, decidido pelo Antônio): a SEFAZ só aceita a ciência até 10 dias da autorização — sem ela o XML não sai.
+    // Vale para as notas que chegaram só como resumo, sem manifestação, emitidas nos últimos 9 dias
+    let ciencia = null
+    try {
+      const pend = ok(await u.db.from('nfe_recebidas').select('chave').is('manifestacao', null).is('xml', null).eq('situacao', 'autorizada')
+        .gte('emissao', new Date(Date.now() - 9 * 864e5).toISOString()).order('emissao').limit(20)).map((r) => r.chave)
+      if (pend.length) ciencia = await ACOES_RECEBIDAS.recebidas_manifestar({ tipo: 'ciencia', chaves: pend }, u)
+    } catch (e) { ciencia = { registradas: 0, falhas: [{ motivo: e.message }] } }
     if (!['137', '138'].includes(cstat)) throw erro(`A SEFAZ recusou a consulta (${cstat}): ${motivo}`)
-    return { ...tot, cstat, motivo, ult_nsu: ult, max_nsu: max, proxima_em: proxima, falta: max != null && ult < max }
+    return { ...tot, cstat, motivo, ult_nsu: ult, max_nsu: max, proxima_em: proxima, falta: max != null && ult < max, ciencia }
   },
 
   // manifestação do destinatário: ciência (libera o XML completo) para várias notas; as outras, uma por vez
@@ -424,7 +432,7 @@ const ACOES_RECEBIDAS = {
     let chaves = Array.isArray(b.chaves) ? b.chaves.filter((c) => /^\d{44}$/.test(c)) : null
     if (!chaves) chaves = ok(await u.db.from('nfe_recebidas').select('chave').is('manifestacao', null).is('xml', null).eq('situacao', 'autorizada')
       .order('emissao', { ascending: false }).limit(20)).map((r) => r.chave)
-    if (tipo !== 'ciencia' && chaves.length !== 1) throw erro('Escolha uma nota')
+    if (!['ciencia', 'confirmada'].includes(tipo) && chaves.length !== 1) throw erro('Escolha uma nota')
     chaves = chaves.slice(0, 20)
     if (!chaves.length) return { registradas: 0, falhas: [] }
     const { cert, cnpj } = await contextoRecebidas(u)
