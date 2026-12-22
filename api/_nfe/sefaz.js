@@ -66,10 +66,12 @@ export async function chamar(servico, ambiente, xmlDados, cert) {
     if (!ERROS_CADEIA.has(e.code)) throw e
     resp = await post(host, s.path, corpo, acao, cert, false)
   }
-  const m = resp.match(/<nfeResultMsg[^>]*>([\s\S]*)<\/nfeResultMsg>/) || resp.match(/<nfeDistDFeInteresseResult[^>]*>([\s\S]*)<\/nfeDistDFeInteresseResult>/)
+  // nfeResultMsg (SVRS), nfeDistDFeInteresseResult (DF-e) ou nfeRecepcaoEventoNFResult (eventos do Ambiente Nacional)
+  const m = resp.match(/<nfeResultMsg[^>]*>([\s\S]*)<\/nfeResultMsg>/) || resp.match(/<\w+Result[^>]*>([\s\S]*)<\/\w+Result>/)
   if (!m) {
     const falha = (resp.match(/<(?:soap:|env:)?Text[^>]*>([\s\S]*?)<\/(?:soap:|env:)?Text>/) || resp.match(/<faultstring>([\s\S]*?)<\/faultstring>/) || [])[1]
-    throw new Error('Resposta inesperada da SEFAZ' + (falha ? ': ' + falha : ''))
+    if (!falha) console.error('[nfe] resposta inesperada', servico, resp.slice(0, 1500))
+    throw new Error('Resposta inesperada da SEFAZ' + (falha ? ': ' + falha : ': ' + resp.replace(/\s+/g, ' ').slice(0, 300)))
   }
   return m[1]
 }
