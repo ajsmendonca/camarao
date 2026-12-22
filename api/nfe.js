@@ -459,6 +459,7 @@ const ACOES_RECEBIDAS = {
     const c = campo(r, 'cStat'), m = campo(r, 'xMotivo')
     if (c === '656') ok(await u.db.from('nfe_dist').update({ proxima_em: new Date(Date.now() + UMA_HORA).toISOString(), cstat: c, motivo: m }).eq('id', 1))
     if (c !== '138') throw erro(c === '632' || c === '640' ? 'A nota completa ainda não está liberada: faça a ciência da operação e tente de novo em alguns minutos.'
+      : c === '137' ? 'A SEFAZ ainda está preparando a nota completa depois da ciência (costuma levar de alguns minutos a algumas horas). Ela chega sozinha numa próxima consulta.'
       : `A SEFAZ não devolveu a nota (${c}): ${m}`)
     const g = await gravaDocs(u, lerLote(r), cnpj)
     if (!g.completas) throw erro('A SEFAZ devolveu só o resumo: faça a ciência da operação e tente de novo em alguns minutos.')

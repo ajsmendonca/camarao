@@ -39,6 +39,14 @@ export default function NotasRecebidas({ online }) {
   useEffect(() => { if (online || MODO_DEMO) carregar() }, [online, carregar])
 
   const bloqueada = dist?.proxima_em && new Date(dist.proxima_em) > new Date()
+  // consulta sozinha ao abrir a tela, quando a SEFAZ já permite (a Barra precisa consultar sempre: em 22/12/2026 os resumos só
+  // voltaram a ser gerados depois que a empresa passou a consultar)
+  const [auto, setAuto] = useState(false)
+  useEffect(() => {
+    if (auto || !dist || !online || MODO_DEMO) return
+    setAuto(true)
+    if (!(dist.proxima_em && new Date(dist.proxima_em) > new Date())) consultar()
+  }, [dist, online]) // eslint-disable-line
   const consultar = async () => {
     setOcupado('consulta'); setMsg(null)
     try {

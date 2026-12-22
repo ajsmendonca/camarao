@@ -1473,19 +1473,24 @@ create policy nfe_dist_gestor_upd on nfe_dist for update using (eh_gestor()) wit
 
 -- notas recebidas com a conferência: lançada no Apresenta.me (pela chave nas observações, senão fornecedor + valor) e recebimento no estoque (nº da NF)
 create or replace view vw_nfe_recebidas with (security_invoker = true) as
+-- conferência com o Apresenta.me (22/12/2026): pela chave nas observações — só os 34 primeiros dígitos (UF, mês, CNPJ, modelo, série, nº),
+-- porque o Sistema de Vistos às vezes grava a chave com dígitos a mais na frente —, ou pelo fornecedor (CNPJ do cadastro ou 1ª palavra do nome)
+-- com o mesmo valor entre −45 e +90 dias da emissão
 select r.chave, r.nsu, r.emit_cnpj, r.emit_nome, r.emit_ie, r.numero, r.serie, r.emissao, r.valor, r.tipo_nf, r.situacao, r.protocolo, r.natureza,
   r.xml is not null as completa, r.itens, r.manifestacao, r.manifestado_em, r.manifestado_por, r.manifest_motivo, r.observacao, r.recebida_em,
   ap.apresentame_id, ap.plano_nome as apresentame_plano, ap.como as apresentame_como,
   rc.recebimentos
 from nfe_recebidas r
 left join lateral (
-  select f.apresentame_id, f.plano_nome, case when f.observacoes like '%' || r.chave || '%' then 'chave' else 'fornecedor e valor' end as como
+  select f.apresentame_id, f.plano_nome, case when f.observacoes like '%' || left(r.chave, 34) || '%' then 'chave' else 'fornecedor e valor' end as como
   from financeiro_lancamentos f
   left join fornecedores fo on fo.apresentame_person_id = f.pessoa_id
-  where f.tipo = 'debit' and (f.observacoes like '%' || r.chave || '%'
-     or (regexp_replace(coalesce(fo.documento, ''), '\D', '', 'g') = r.emit_cnpj and abs(f.valor - r.valor) < 0.02
+  where f.tipo = 'debit' and (f.observacoes like '%' || left(r.chave, 34) || '%'
+     or ((regexp_replace(coalesce(fo.documento, ''), '\D', '', 'g') = r.emit_cnpj
+          or (length(split_part(lower(r.emit_nome), ' ', 1)) >= 4 and lower(f.pessoa_nome) like split_part(lower(r.emit_nome), ' ', 1) || '%'))
+         and abs(f.valor - r.valor) < 0.02
          and coalesce(f.competencia, f.data) between r.emissao::date - 45 and r.emissao::date + 90))
-  order by (f.observacoes like '%' || r.chave || '%') desc, abs(coalesce(f.competencia, f.data) - r.emissao::date)
+  order by (f.observacoes like '%' || left(r.chave, 34) || '%') desc, abs(coalesce(f.competencia, f.data) - r.emissao::date)
   limit 1
 ) ap on true
 left join lateral (
