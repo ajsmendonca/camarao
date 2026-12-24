@@ -48,7 +48,7 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
    PL/m², peso, ganho g/semana, sobrev. est., biomassa est., **R$/kg e valor de venda** (biomassa est. × preço: da previsão
    de despesca do viveiro, senão **preço de tabela** pelo último peso), ração consumida, linha de total, **FCA parcial** = consumida ÷ (biomassa est.
    + despescada), ração hoje/plano, bandejas, OD; impostos est., resultado est. e **resultado/dia** = resultado est. ÷ dias
-   do ciclo desde o início da preparação; no total, a soma dos viveiros); por viveiro: curva de crescimento (peso × dias, linha de referência
+   do ciclo desde o início da preparação, e **resultado/dia cultivo** = ÷ dias de cultivo; colunas **Dias parado / Dias cultivo / Dias total** (24/12/2026, pedido do Antônio); no total, a soma dos viveiros); por viveiro: curva de crescimento (peso × dias, linha de referência
    em 90 dias) e ração colocada por dia nos últimos 30 dias com o previsto tracejado; previsões de despesca; estoque;
    **histórico de ciclos encerrados**: quadro por faixa de dias de cultivo (até 89, 90–109, ≥110: ciclos, sobrevivência,
    FCA, peso, R$/kg vendido, custo/kg, resultado, ciclos positivos) e tabela ciclo a ciclo com faturamento, custo,
