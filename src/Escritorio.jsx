@@ -382,12 +382,94 @@ export function PaginaEstoque({ produtos, viveiros, online, children }) {
           <p className="p-nota">A quantidade já está no saldo. Quando a nota aparecer no Apresenta.me (Cadastros › Sincronizar), ligue-a em
             Financeiro › Notas do Apresenta.me › Classificar › Entrada no estoque › <b>Ligar a recebimento já lançado</b> — o valor entra no preço médio.</p>
         </>)}
+        <MovimentacaoEstoque produtos={produtos} online={online} verFoto={verFoto} />
         <p className="p-nota">Saídas automáticas: trato, ração colocada nas bandejas, aplicação de insumo e povoamento. Preço médio = saldo inicial × preço do Meu Pescado
           + entradas com nota do Apresenta.me, dividido pela quantidade. “Dura” = saldo ÷ soma dos planos de ração vigentes.</p>
       </section>
       <section className="p-bloco e-form">{children}</section>
     </div>
   )
+}
+
+// ---------- Estoque: movimentação (entradas, recebimentos, ajustes e saídas) ----------
+const MOV = { recebimento: '📥 Recebimento', entrada: '📦 Entrada', ajuste: '⚖️ Ajuste', saida: '➖ Consumo' }
+function MovimentacaoEstoque({ produtos, online, verFoto }) {
+  const [produto, setProduto] = useState('')
+  const [dias, setDias] = useState(30)
+  const [soEntradas, setSoEntradas] = useState(false)
+  const [linhas, setLinhas] = useState(null)
+  const [erro, setErro] = useState(null)
+  useEffect(() => {
+    if (MODO_DEMO || !online) return
+    setLinhas(null); setErro(null)
+    let q = supabase.from('vw_estoque_movimentos').select('id, produto_id, data, hora, tipo, movimento, quantidade, viveiro, nf_numero, fornecedor, apresentame_id, valor, foto_path, observacao, lancado_por')
+      .order('data', { ascending: false }).order('criado_em', { ascending: false }).limit(5000)
+    if (dias) q = q.gte('data', new Date(Date.now() - dias * 864e5).toISOString().slice(0, 10))
+    if (produto) q = q.eq('produto_id', produto)
+    q.then(({ data, error }) => error ? setErro(error.message) : setLinhas(data || []))
+  }, [online, produto, dias])
+  const prod = (id) => produtos.find((x) => x.id === id)
+  const qtd = (pr, n) => pr?.categoria === 'pos_larva' ? `${mil(n)} PL` : `${fmt(n, n % 1 ? 1 : 0)} ${pr?.unidade || ''}`
+  // consumo agrupado por dia e produto (trato + bandejas + insumo + povoamento), com a parte de cada viveiro
+  const itens = useMemo(() => {
+    const out = []; const grupos = {}
+    for (const l of linhas || []) {
+      const n = Number(l.quantidade)
+      if (l.tipo !== 'saida') { out.push({ ...l, n }); continue }
+      if (soEntradas) continue
+      const k = l.data + l.produto_id
+      if (!grupos[k]) { grupos[k] = { id: k, tipo: 'saida', data: l.data, produto_id: l.produto_id, n: 0, viv: {}, tipos: new Set() }; out.push(grupos[k]) }
+      const g = grupos[k]; g.n += n; g.viv[l.viveiro] = (g.viv[l.viveiro] || 0) - n; g.tipos.add(l.movimento)
+    }
+    // saldo depois de cada linha (só com um produto escolhido): parte do saldo atual e volta no tempo
+    const p = prod(produto)
+    if (p) { let s = Number(p.saldo); for (const i of out) { i.saldo = s; s -= i.n } }
+    return out
+  }, [linhas, soEntradas, produto, produtos])
+  const pr = prod(produto)
+  const ent = itens.filter((i) => i.n > 0).reduce((s, i) => s + i.n, 0)
+  const sai = itens.filter((i) => i.n < 0).reduce((s, i) => s - i.n, 0)
+  return (<>
+    <h2 className="e-sub">Movimentação do estoque</h2>
+    <div className="e-acoes">
+      <select value={produto} onChange={(e) => setProduto(e.target.value)}>
+        <option value="">Todos os produtos</option>
+        {Object.keys(CAT).flatMap((c) => produtos.filter((p) => p.categoria === c && p.ativo !== false)).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+      </select>
+      <select value={dias} onChange={(e) => setDias(Number(e.target.value))}>
+        {[[7, '7 dias'], [30, '30 dias'], [90, '90 dias'], [180, '6 meses'], [0, 'Tudo']].map(([d, t]) => <option key={d} value={d}>{t}</option>)}
+      </select>
+      <label className="e-check"><input type="checkbox" checked={soEntradas} onChange={(e) => setSoEntradas(e.target.checked)} /> Só entradas, recebimentos e ajustes</label>
+    </div>
+    {MODO_DEMO && <p className="p-vazio">Na demonstração não há movimentação.</p>}
+    {!online && !MODO_DEMO && <p className="p-erro">Sem internet: a movimentação precisa de sinal.</p>}
+    {erro && <p className="p-erro">Não foi possível carregar: {erro}</p>}
+    {online && !MODO_DEMO && !linhas && !erro && <p className="p-vazio">Carregando…</p>}
+    {linhas && (itens.length === 0 ? <p className="p-vazio">Nenhuma movimentação no período.</p> : (<>
+      {pr && <p className="p-msg">No período: entrou {qtd(pr, ent)} · saiu {qtd(pr, sai)} · saldo hoje {qtd(pr, Number(pr.saldo))}</p>}
+      <div className="p-tabela"><table>
+        <thead><tr><th>Data</th><th>Movimento</th>{!pr && <th>Produto</th>}<th className="n">Quantidade</th>{pr && <th className="n">Saldo depois</th>}
+          <th>Detalhe</th><th>NF · fornecedor</th><th>Nota Apresenta.me</th><th>Lançado por</th><th /></tr></thead>
+        <tbody>{itens.map((i) => { const p = prod(i.produto_id)
+          return <tr key={i.id} className={i.movimento === 'recebimento' && !i.apresentame_id ? 'atencao' : ''}>
+            <td>{dataBR(i.data)}{i.hora ? ` ${String(i.hora).slice(0, 5)}` : ''}</td>
+            <td>{MOV[i.movimento] || MOV[i.tipo]}</td>
+            {!pr && <td>{p?.nome || '—'}</td>}
+            <td className="n" style={{ color: i.n < 0 ? '#b42318' : '#067647' }}>{i.n > 0 ? '+' : '−'}{qtd(p, Math.abs(i.n))}</td>
+            {pr && <td className="n">{qtd(p, i.saldo)}</td>}
+            <td>{i.tipo === 'saida'
+              ? <small>{[...i.tipos].join(' + ')}: {Object.entries(i.viv).sort().map(([v, n]) => `${v} ${fmt(n, n % 1 ? 1 : 0)}`).join(' · ')}</small>
+              : <small>{i.observacao || ''}</small>}</td>
+            <td>{i.tipo === 'saida' ? '' : [i.nf_numero && `NF ${i.nf_numero}`, i.fornecedor].filter(Boolean).join(' · ') || '—'}</td>
+            <td>{i.tipo !== 'entrada' ? '' : i.apresentame_id ? `#${i.apresentame_id}${i.valor ? ' · ' + reais2(Number(i.valor)) : ''}` : <b>aguardando nota</b>}</td>
+            <td>{i.lancado_por || ''}</td>
+            <td>{i.foto_path && <button className="e-link" onClick={() => verFoto(i)}>{i.foto_path.endsWith('.pdf') ? '📄 PDF' : '📷 foto'}</button>}</td>
+          </tr> })}</tbody>
+      </table></div>
+      <p className="p-nota">Consumo = soma do dia (tratos, ração das bandejas, insumos aplicados e povoamento), com a parte de cada viveiro.
+        Escolha um produto para ver o saldo depois de cada movimento.</p>
+    </>))}
+  </>)
 }
 
 // ---------- Financeiro: custo dos ciclos abertos e notas do Apresenta.me ----------

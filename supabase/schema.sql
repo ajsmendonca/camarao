@@ -387,6 +387,26 @@ left join (select produto_id, sum(q) saidas from (
              union all select produto_id, pl_quantidade from povoamentos
            ) x where produto_id is not null group by produto_id) s on s.produto_id = p.id;
 
+-- Movimentação do estoque (24/12/2026, pedido do Antônio): cada entrada, ajuste e saída, com sinal (saída negativa)
+create or replace view vw_estoque_movimentos with (security_invoker = true) as
+select m.id, m.produto_id, m.data, null::time hora, m.tipo,
+  case when m.tipo = 'entrada' and m.origem = 'recebimento' then 'recebimento' when m.tipo = 'entrada' then 'entrada' else 'ajuste' end as movimento,
+  m.quantidade, null::text viveiro, m.nf_numero, coalesce(m.fornecedor, m.documento) fornecedor, m.apresentame_id, m.valor, m.foto_path,
+  m.observacao, m.lancado_por, m.criado_em
+from estoque_movimentos m
+union all
+select r.id, r.produto_id, r.data, r.hora, 'saida', 'trato', -r.kg, v.codigo, null, null, null, null, null, null, r.lancado_por, r.criado_em
+from racao r join ciclos c on c.id = r.ciclo_id join viveiros v on v.id = c.viveiro_id where not r.fora_estoque and r.produto_id is not null
+union all
+select b.id, b.produto_id, b.data, b.hora, 'saida', 'bandejas', -b.kg_bandejas, v.codigo, null, null, null, null, null, null, b.lancado_por, b.criado_em
+from bandeja_colocacoes b join ciclos c on c.id = b.ciclo_id join viveiros v on v.id = c.viveiro_id where b.produto_id is not null
+union all
+select a.id, a.produto_id, a.data, a.hora, 'saida', 'insumo', -a.quantidade, v.codigo, null, null, null, null, null, a.observacao, a.lancado_por, a.criado_em
+from aplicacoes_insumos a join ciclos c on c.id = a.ciclo_id join viveiros v on v.id = c.viveiro_id where a.produto_id is not null
+union all
+select p.id, p.produto_id, p.data, p.hora, 'saida', 'povoamento', -p.pl_quantidade, v.codigo, null, p.fornecedor, null, null, null, p.observacao, p.lancado_por, p.criado_em
+from povoamentos p join ciclos c on c.id = p.ciclo_id join viveiros v on v.id = c.viveiro_id where p.produto_id is not null;
+
 -- Consumo anterior ao sistema (migração do Meu Pescado): ração e insumos já usados no ciclo antes de começar a lançar
 -- aqui. Entra na ração consumida/FCA do ciclo, mas NÃO mexe no estoque (o saldo inicial já veio descontado).
 create table if not exists consumo_anterior (

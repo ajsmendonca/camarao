@@ -395,6 +395,10 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
   - Nas telas de ração/insumo aparecem só produtos com saldo (o escolhido e o previsto sempre aparecem;
     botão "Mostrar N sem estoque"). Lançar acima do saldo **avisa** (não bloqueia) — a nota pode não ter sido lançada ainda.
   - No celular: saldo do servidor (até `cad.carregado_em`) + lançamentos do aparelho não enviados ou enviados depois.
+  - **Movimentação do estoque** (24/12/2026, pedido do Antônio: "não encontrei um local que demonstre a movimentação"): escritório › Estoque, quadro
+    abaixo do saldo (`MovimentacaoEstoque` em Escritorio.jsx; view `vw_estoque_movimentos`: entradas, recebimentos, ajustes e saídas com sinal). Filtro por
+    produto e período (7/30/90 dias/6 meses/tudo), "só entradas"; consumo agrupado por dia com a parte de cada viveiro; com um produto, saldo depois de
+    cada movimento; recebimento sem nota do Apresenta.me em destaque ("aguardando nota"), foto/PDF.
   - Tela de saldo mostra "~N dias" de cada ração pela soma dos planos de ração vigentes que a usam.
 - **Ciclo** (decidido em 24/11/2026): **Vazio → Iniciar ciclo (Preparação) → Povoamento (Em cultivo) → Despesca total (Encerrado)**.
   - O gestor **inicia** o ciclo (data de início, obs.); o viveiro fica **em preparação** (secagem, calagem, fertilização).
