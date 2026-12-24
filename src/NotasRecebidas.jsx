@@ -42,6 +42,7 @@ export default function NotasRecebidas({ online }) {
   // consulta sozinha ao abrir a tela, quando a SEFAZ já permite (a Barra precisa consultar sempre: em 22/12/2026 os resumos só
   // voltaram a ser gerados depois que a empresa passou a consultar)
   const [auto, setAuto] = useState(false)
+  const [chaveDig, setChaveDig] = useState('')
   useEffect(() => {
     if (auto || !dist || !online || MODO_DEMO) return
     setAuto(true)
@@ -108,6 +109,11 @@ export default function NotasRecebidas({ online }) {
           {pendentes.length > 0 && <button onClick={() => ciencia()} disabled={!!ocupado} className={confCiencia ? 'e-primario' : ''}>
             {ocupado === 'ciencia' ? 'Registrando…' : confCiencia ? `Confirmar ciência de ${Math.min(pendentes.length, 20)} nota(s)` : `📥 Baixar notas completas (${pendentes.length} só com resumo)`}</button>}
           <button onClick={carregar} disabled={!!ocupado}>Atualizar lista</button>
+        </div>
+        <div className="e-acoes">
+          <input className="e-busca" style={{ flex: 1, minWidth: 280 }} inputMode="numeric" placeholder="Nota que não apareceu? Digite ou cole a chave de acesso (44 dígitos)"
+            value={chaveDig} onChange={(e) => setChaveDig(e.target.value.replace(/\D/g, '').slice(-44))} />
+          <button disabled={!!ocupado || chaveDig.length !== 44} onClick={() => { ciencia([chaveDig]); setChaveDig('') }}>Dar ciência e baixar</button>
         </div>
         {confCiencia && <p className="p-nota">A <b>ciência da operação</b> só informa à SEFAZ que a empresa sabe da nota e libera o XML com os itens. Não aceita nem recusa a nota.
           Vai em lotes de até 20.</p>}

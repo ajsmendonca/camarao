@@ -1,5 +1,5 @@
 // Custos por viveiro e classificação das notas do Apresenta.me (painel do escritório; gestor/admin; precisa de sinal).
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { supabase, hoje, urlFotoRecebimento, MODO_DEMO, nfe, baixarArquivo } from './data'
 
 const reais = (n) => n == null ? '–' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
@@ -245,6 +245,43 @@ function PeriodoRateio({ nota, per, partes, vendas = [], imposto, onSalvar, onFe
   )
 }
 
+// itens da NF-e (XML do fornecedor) com o custo de cada um: vProd + vFrete + vSeg + vOutro − vDesc + IPI + ST/FCP-ST do item
+function lerItensNfe(n) {
+  const doc = new DOMParser().parseFromString(n.xml, 'text/xml')
+  const v = (el, tag) => Number(el?.getElementsByTagName(tag)[0]?.textContent || 0)
+  const tot = doc.getElementsByTagName('ICMSTot')[0]
+  const dets = [...doc.getElementsByTagName('det')]
+  const vProdTot = dets.reduce((s, d) => s + v(d.getElementsByTagName('prod')[0], 'vProd'), 0)
+  const fretesItem = dets.reduce((s, d) => s + v(d.getElementsByTagName('prod')[0], 'vFrete'), 0)
+  const itens = dets.map((d) => {
+    const p = d.getElementsByTagName('prod')[0], imp = d.getElementsByTagName('imposto')[0]
+    const vProd = v(p, 'vProd')
+    // se o fornecedor só pôs o frete no total, reparte pelo valor dos produtos
+    const frete = fretesItem ? v(p, 'vFrete') : vProdTot ? v(tot, 'vFrete') * vProd / vProdTot : 0
+    const outros = v(p, 'vSeg') + v(p, 'vOutro') - v(p, 'vDesc') + v(imp?.getElementsByTagName('IPI')[0], 'vIPI') + v(imp, 'vICMSST') + v(imp, 'vFCPST')
+    return { desc: p.getElementsByTagName('xProd')[0]?.textContent || '', q: v(p, 'qCom'), un: p.getElementsByTagName('uCom')[0]?.textContent || '',
+      vProd, frete, outros, custo: Math.round((vProd + frete + outros) * 100) / 100 }
+  })
+  return { numero: n.numero, emit: n.emit_nome, vNF: v(tot, 'vNF'), vFrete: v(tot, 'vFrete'), vProd: v(tot, 'vProd'), itens }
+}
+// parecença entre a descrição da NF-e e o nome do produto (palavras em comum)
+const palavras = (t) => new Set(String(t).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^A-Z0-9]+/).filter((w) => w && !['KG', 'MM', 'DE', 'COM', 'SC'].includes(w)))
+function parecido(a, b) {
+  const A = palavras(a), B = palavras(b); let i = 0
+  A.forEach((w) => { if (B.has(w)) i++ })
+  return i / (new Set([...A, ...B]).size || 1)
+}
+function QuadroNfXml({ nf, para, nomeRec, moeda }) {
+  return (<div className="p-nota">
+    <b>Itens da NF-e {nf.numero} ({nf.emit})</b> — total da nota R$ {moeda(nf.vNF)}{nf.vFrete ? `, com frete de R$ ${moeda(nf.vFrete)} repartido entre os itens pelo valor de cada um` : ''}:
+    <div className="p-tabela"><table><thead><tr><th>Item da nota</th><th className="n">Qtd.</th><th className="n">Produtos</th><th className="n">Frete</th><th className="n">Outros</th><th className="n">Custo</th><th>Vai para</th></tr></thead>
+      <tbody>{nf.itens.map((it, k) => <tr key={k} className={para[k] ? '' : 'atencao'}><td>{it.desc}</td><td className="n">{it.q.toLocaleString('pt-BR')} {it.un}</td>
+        <td className="n">{moeda(it.vProd)}</td><td className="n">{moeda(it.frete)}</td><td className="n">{it.outros ? moeda(it.outros) : '–'}</td><td className="n"><b>{moeda(it.custo)}</b></td>
+        <td>{para[k] ? nomeRec(para[k]) : '⚠️ nenhum item marcado parecido — digite o R$'}</td></tr>)}</tbody></table></div>
+    Confira se cada item foi para o produto certo; dá para corrigir digitando o R$ ao lado de cada recebimento.
+  </div>)
+}
+
 function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, onFechar }) {
   const sugest = Number(nota.plano_id) === 16636 ? 'pos_larva' : Number(nota.plano_id) === 15368 ? 'racao' : null
   // larva: o custo já entra pelo povoamento (PL × preço do milheiro); ração: normalmente vira entrada no estoque
@@ -263,11 +300,34 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
   // R$ de cada item: proporcional à quantidade; o gestor pode digitar outro (produtos diferentes têm preços diferentes)
   const [valores, setValores] = useState({})
   const proporcional = (r) => Math.round(nota.valor * (qSel ? r.quantidade / qSel : 0) * 100) / 100
-  const valorDe = (r) => { const t = valores[r.id]; if (t == null || String(t).trim() === '') return proporcional(r); const n = Number(String(t).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : NaN }
+  const nomeProd = (id) => produtos.find((p) => p.id === id)?.nome || 'produto'
+  // NF-e recebida (Notas recebidas) desta nota: R$ de cada item = produtos + frete, seguro, outras despesas e IPI/ST do item − desconto
+  // (o fornecedor já reparte o frete por item no XML). 24/12/2026, pedido do Antônio: o frete da nota não é individual.
+  const [nfXml, setNfXml] = useState(null)
+  useEffect(() => {
+    if (MODO_DEMO) return
+    const chaves = [...String(nota.observacoes || '').matchAll(/\[chave=(\d+)\]/g)].map((m) => m[1].slice(-44)).filter((c) => c.length === 44)
+    const q = supabase.from('nfe_recebidas').select('chave, numero, emit_nome, xml').not('xml', 'is', null)
+    ;(chaves.length ? q.in('chave', chaves) : nfNota ? q.eq('numero', Number(nfNota)) : null)?.then(({ data }) => {
+      const n = (data || []).find((x) => !nfNota || Number(x.numero) === Number(nfNota)) || data?.[0]
+      if (n) setNfXml(lerItensNfe(n))
+    })
+  }, [nota.apresentame_id]) // eslint-disable-line
+  const { sugXml, paraXml } = useMemo(() => {
+    const out = {}, para = []
+    const sel = recs.filter((r) => marcados.includes(r.id))
+    for (const it of nfXml?.itens || []) {
+      const melhor = sel.map((r) => ({ r, s: parecido(it.desc, nomeProd(r.produto_id)) })).sort((a, b) => b.s - a.s)[0]
+      const id = melhor?.s > 0 ? melhor.r.id : null
+      para.push(id)
+      if (id) out[id] = Math.round(((out[id] || 0) + it.custo) * 100) / 100
+    }
+    return { sugXml: out, paraXml: para }
+  }, [nfXml, marcados]) // eslint-disable-line
+  const valorDe = (r) => { const t = valores[r.id]; if (t == null || String(t).trim() === '') return sugXml[r.id] ?? proporcional(r); const n = Number(String(t).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : NaN }
   const somaSel = recs.filter((r) => marcados.includes(r.id)).reduce((s, r) => s + valorDe(r), 0)
   const difSoma = Math.round((somaSel - nota.valor) * 100) / 100
   const moeda = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  const nomeProd = (id) => produtos.find((p) => p.id === id)?.nome || 'produto'
   const unid = (id) => produtos.find((p) => p.id === id)?.unidade || ''
   const verFoto = async (r) => { try { window.open(await urlFotoRecebimento(r.foto_path), '_blank') } catch (e) { alert('Não foi possível abrir a foto: ' + e.message) } }
   const [ciclo, setCiclo] = useState('')
@@ -316,7 +376,7 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
                 {r.recebimento_id && doGrupo(r).length > 1 && ` · recebimento com ${doGrupo(r).length} itens`}</small></span>
             {marcados.includes(r.id) && (
               <span className="p-rec-valor" onClick={(e) => e.preventDefault()}>R$
-                <input inputMode="decimal" value={valores[r.id] ?? ''} placeholder={moeda(proporcional(r))}
+                <input inputMode="decimal" value={valores[r.id] ?? ''} placeholder={moeda(sugXml[r.id] ?? proporcional(r))}
                   onChange={(e) => setValores((v) => ({ ...v, [r.id]: e.target.value }))} /></span>)}
             {r.foto_path && <button type="button" className="p-acao sec" onClick={(e) => { e.preventDefault(); verFoto(r) }}>{r.foto_path.endsWith('.pdf') ? '📄 PDF' : '📷 foto'}</button>}
           </label>))}</div>
@@ -324,7 +384,10 @@ function Classificar({ nota, viveiros, produtos, recebimentos = [], onSalvar, on
           <small className={`p-nota ${Math.abs(difSoma) >= 0.01 || Number.isNaN(somaSel) ? 'p-alerta' : ''}`}>
             {Number.isNaN(somaSel) ? 'Valor digitado inválido.' : `Soma dos itens: R$ ${moeda(somaSel)}` + (Math.abs(difSoma) >= 0.01
               ? ` — ${difSoma > 0 ? 'passa' : 'falta'} R$ ${moeda(Math.abs(difSoma))} em relação à nota (R$ ${moeda(nota.valor)}).` : ' = valor da nota ✓')}
-            {' '}Em branco = dividido pela quantidade.</small>)}
+            {' '}Em branco = {nfXml ? 'valor do item na NF-e' : 'dividido pela quantidade'}.</small>)}
+        {nfXml && <QuadroNfXml nf={nfXml} para={paraXml} nomeRec={(id) => { const r = recs.find((x) => x.id === id); return r ? nomeProd(r.produto_id) : null }} moeda={moeda} />}
+        {!nfXml && <small className="p-nota">Sem o XML desta nota em 📥 Notas recebidas: o valor é dividido pela quantidade — produtos com preços diferentes
+          (e o frete) ficam errados. Dê ciência pela chave em Notas recebidas para trazer os itens.</small>}
       </>)}
       {destino === 'estoque' && modoEst === 'nova' && (<>
         {linhas.map((l, i) => (

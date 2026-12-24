@@ -261,7 +261,12 @@ Leia antes de mexer no código. Idioma do projeto e da interface: **português d
      existem mais documentos", ultNSU = maxNSU) — não dá para encurtar a consulta por NSU. Para reduzir a espera: a tela, aberta, consulta sozinha na
      hora liberada (timer até `proxima_em`), e o botão **"⬇️ Buscar agora as notas já manifestadas"** (`recebidas_buscar_pendentes`: consChNFe de até 10
      notas manifestadas sem XML; para no 656) funciona a qualquer momento.
-     Próximo passo possível: usar os itens do XML ao ligar a nota a um recebimento/entrada de estoque.
+     **Itens do XML ao ligar a nota (24/12/2026, pedido do Antônio: "o frete da nota não é individual", NF 970015 Guaraves, frete R$ 499,34)**: em Classificar ›
+     Ligar a recebimento, se a NF-e está em Notas recebidas com XML (chave nas observações do Vistos ou nº da NF), o R$ de cada item = vProd + vFrete do item
+     (o fornecedor já reparte; se só houver no total, reparte pelo valor) + seguro + outras − desconto + IPI + ST; o item vai para o recebimento de nome mais
+     parecido (palavras em comum; quadro "Itens da NF-e" mostra para onde foi); sem XML continua dividido pela quantidade (avisa). Testado com a NF 958689:
+     soma = vNF. **Ciência automática também das chaves do Vistos** nas observações do Apresenta.me (competência nos últimos 10 dias, chave com DV válido,
+     modelo 55, de outro CNPJ) — a NF 970015 não chegou nem como resumo. Notas recebidas ganhou o campo **"Digite ou cole a chave" → Dar ciência e baixar**.
    - Não suportado ainda: venda a consumidor final de outro estado (DIFAL), NFC-e. XML validado contra os XSD oficiais do pacote PL_010 v1.30 nos testes locais.
 
 - **Relatórios em PDF em cada tela** (03/12/2026, decidido com o Antônio: "que os relatórios já estejam em cada lugar, com um ícone em formato

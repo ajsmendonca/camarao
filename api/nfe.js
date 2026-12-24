@@ -348,6 +348,14 @@ const ACOES = {
 const UMA_HORA = 3600e3
 const horaBr = (d) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
 
+// dígito verificador da chave de acesso (módulo 11)
+function dvChave(c) {
+  let soma = 0, peso = 2
+  for (let i = 42; i >= 0; i--) { soma += Number(c[i]) * peso; peso = peso === 9 ? 2 : peso + 1 }
+  const r = soma % 11, dv = r < 2 ? 0 : 11 - r
+  return dv === Number(c[43])
+}
+
 async function gravaDocs(u, docs, cnpj) {
   const resumos = [], completas = [], eventos = []
   for (const d of docs) {
@@ -417,6 +425,14 @@ const ACOES_RECEBIDAS = {
     try {
       const pend = ok(await u.db.from('nfe_recebidas').select('chave').is('manifestacao', null).is('xml', null).eq('situacao', 'autorizada')
         .gte('emissao', new Date(Date.now() - 9 * 864e5).toISOString()).order('emissao').limit(20)).map((r) => r.chave)
+      // 24/12/2026: também as chaves que o Sistema de Vistos grava nas observações do Apresenta.me ([chave=…]) — a SEFAZ às vezes não manda nem o
+      // resumo dessas (ex.: NF 970015 da Guaraves); lançamentos com competência nos últimos 10 dias, chave válida, modelo 55, de outro CNPJ
+      const lanc = ok(await u.db.from('financeiro_lancamentos').select('observacoes').like('observacoes', '%[chave=%')
+        .gte('competencia', new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10)))
+      const doVistos = [...new Set(lanc.flatMap((l) => [...String(l.observacoes).matchAll(/\[chave=(\d+)\]/g)].map((m) => m[1].slice(-44))))]
+        .filter((c) => c.length === 44 && c.slice(20, 22) === '55' && c.slice(6, 20) !== cnpj && dvChave(c))
+      const ja = doVistos.length ? ok(await u.db.from('nfe_recebidas').select('chave').in('chave', doVistos)).map((r) => r.chave) : []
+      for (const c of doVistos) if (!ja.includes(c) && !pend.includes(c) && pend.length < 20) pend.push(c)
       if (pend.length) ciencia = await ACOES_RECEBIDAS.recebidas_manifestar({ tipo: 'ciencia', chaves: pend }, u)
     } catch (e) { ciencia = { registradas: 0, falhas: [{ motivo: e.message }] } }
     if (!['137', '138'].includes(cstat)) throw erro(`A SEFAZ recusou a consulta (${cstat}): ${motivo}`)
